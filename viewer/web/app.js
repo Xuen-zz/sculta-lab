@@ -10,6 +10,15 @@ const scriptEl = document.getElementById("script");
 const selectorEl = document.getElementById("selector");
 const pickMetaEl = document.getElementById("pick-meta");
 const warningsEl = document.getElementById("warnings");
+const promptEl = document.getElementById("prompt");
+const checkNoteEl = document.getElementById("check-note");
+const roundSlider = document.getElementById("round-slider");
+const roundLabel = document.getElementById("round-label");
+const roundNote = document.getElementById("round-note");
+const roundViews = document.getElementById("round-views");
+const compareViews = document.getElementById("compare-views");
+const compareRounds = document.getElementById("compare-rounds");
+let timelineRounds = [];
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xd5dbe3);
@@ -17,7 +26,7 @@ scene.background = new THREE.Color(0xd5dbe3);
 const camera = new THREE.PerspectiveCamera(45, 1, 0.001, 100);
 camera.position.set(0.28, 0.18, 0.36);
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -315,6 +324,98 @@ renderer.domElement.addEventListener("pointerup", (event) => {
   pickAt(event);
 });
 
+function renderViews(target, round, prefix) {
+  target.innerHTML = "";
+  if (!round || !round.ok) return;
+  for (const name of ["front", "right", "top", "iso"]) {
+    if (!(round.views || []).includes(name)) continue;
+    const figure = document.createElement("figure");
+    const image = document.createElement("img");
+    image.alt = `${prefix}${name}`;
+    image.src = `/timeline/${round.id}/${name}.png?ts=${Date.now()}`;
+    const caption = document.createElement("figcaption");
+    caption.textContent = `${prefix}${ { front: "前视", right: "右视", top: "顶视", iso: "ISO" }[name] }`;
+    figure.append(image, caption);
+    target.append(figure);
+  }
+}
+
+function showRound() {
+  const index = Number(roundSlider.value) - 1;
+  const round = timelineRounds[index];
+  if (!round) {
+    roundLabel.textContent = "尚无快照";
+    roundNote.textContent = "";
+    roundViews.innerHTML = "";
+    compareViews.innerHTML = "";
+    return;
+  }
+  roundLabel.textContent = `第 ${round.id} 轮 · ${round.ok ? "inspect 通过" : "inspect 拒绝"}`;
+  roundNote.textContent = [round.prompt ? `提示词：${round.prompt}` : "", round.llm_note, round.review, round.error]
+    .filter(Boolean)
+    .join(" ");
+  renderViews(roundViews, round, "");
+  const previous = timelineRounds[index - 1];
+  if (compareRounds.checked && previous) renderViews(compareViews, previous, "上一轮 ");
+  else compareViews.innerHTML = "";
+}
+
+async function refreshTimeline(selectLast) {
+  const data = await fetch("/timeline.json").then((res) => res.json());
+  timelineRounds = data.rounds || [];
+  roundSlider.max = String(Math.max(timelineRounds.length, 1));
+  if (selectLast && timelineRounds.length) roundSlider.value = String(timelineRounds.length);
+  if (Number(roundSlider.value) > timelineRounds.length) roundSlider.value = String(Math.max(timelineRounds.length, 1));
+  showRound();
+}
+
+async function captureViews() {
+  if (modelRoot) fitCamera(modelRoot);
+  const views = {};
+  for (const name of ["front", "right", "top", "iso"]) {
+    setView(name);
+    controls.update();
+    renderer.render(scene, camera);
+    views[name] = renderer.domElement.toDataURL("image/png");
+  }
+  setView("iso");
+  return views;
+}
+
+async function runSelfCheck() {
+  setStatus("正在自检…", false);
+  const response = await fetch("/self-check", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ prompt: promptEl.value, script: scriptEl.value }),
+  });
+  const status = await response.json();
+  if (!status.ok) {
+    checkNoteEl.textContent = status.round?.review || status.error || "inspect 未通过";
+    setStatus(status.error || "inspect 未通过", true);
+    await refreshTimeline(true);
+    return;
+  }
+  await showStatus(status, true);
+  const views = await captureViews();
+  const saved = await fetch("/timeline/views", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: status.round.id, views }),
+  }).then((res) => res.json());
+  checkNoteEl.textContent = saved.round?.review || status.round.review;
+  await refreshTimeline(true);
+}
+
+document.getElementById("self-check").addEventListener("click", () => runSelfCheck());
+roundSlider.addEventListener("input", showRound);
+compareRounds.addEventListener("change", showRound);
+document.getElementById("restore-round").addEventListener("click", () => {
+  const round = timelineRounds[Number(roundSlider.value) - 1];
+  if (!round) return;
+  promptEl.value = round.prompt || "";
+  recompute({ script: round.script });
+});
 document.getElementById("load-camera").addEventListener("click", () => recompute({ model: "camera" }));
 document.getElementById("load-bicycle").addEventListener("click", () => recompute({ model: "bicycle" }));
 document.getElementById("load-assembly").addEventListener("click", () => recompute({ model: "assembly" }));
@@ -354,7 +455,7 @@ fetch("/status.json")
       setStatus(status.error || "载入失败", true);
       return;
     }
-    return showStatus(status, true);
+    return showStatus(status, true).then(() => refreshTimeline(false));
   })
   .catch((err) => setStatus(String(err), true));
 

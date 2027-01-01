@@ -3,6 +3,7 @@ mod bridge;
 mod connectivity;
 mod faces;
 mod params;
+mod timeline;
 mod web;
 
 use bridge::{evaluate, load_script, EvalErr, EvalOk};

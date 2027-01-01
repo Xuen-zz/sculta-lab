@@ -1,6 +1,7 @@
 use crate::bridge::{evaluate, load_script, EvalErr, EvalOk};
 use crate::faces::face_map;
 use crate::params::{merge_ranges, params_json, parse_top_params, set_param, Param};
+use crate::timeline::{decode_png_data_url, llm_note, review_note, round_json, Round, Timeline};
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{Read, Write};
@@ -14,7 +15,7 @@ const CAMERA_SCRIPT: &str = "models/vintage-camera/model.sculta";
 const BICYCLE_SCRIPT: &str = "models/vintage-bicycle/model.sculta";
 const ASSEMBLY_SCRIPT: &str = "models/assembly-check/model.sculta";
 const FLOATING_SCRIPT: &str = "models/floating-check/model.sculta";
-const MAX_BODY: usize = 1_000_000;
+const MAX_BODY: usize = 16_000_000;
 
 struct WebState {
     name: String,
@@ -29,6 +30,7 @@ struct WebState {
 pub fn serve() {
     let addr = std::env::var("SCULTA_VIEWER_ADDR").unwrap_or_else(|_| DEFAULT_ADDR.to_string());
     let state = Arc::new(Mutex::new(load_named("复古相机", CAMERA_SCRIPT)));
+    let timeline = Arc::new(Mutex::new(Timeline::default()));
     let listener = TcpListener::bind(&addr).unwrap_or_else(|err| {
         panic!("无法在 {addr} 启动本地查看页：{err}");
     });
@@ -39,8 +41,9 @@ pub fn serve() {
         match incoming {
             Ok(stream) => {
                 let state = Arc::clone(&state);
+                let timeline = Arc::clone(&timeline);
                 thread::spawn(move || {
-                    if let Err(err) = handle_client(stream, &state) {
+                    if let Err(err) = handle_client(stream, &state, &timeline) {
                         eprintln!("请求处理失败：{err}");
                     }
                 });
@@ -139,7 +142,11 @@ fn evaluate_script_with_baseline(
     }
 }
 
-fn handle_client(mut stream: TcpStream, state: &Mutex<WebState>) -> std::io::Result<()> {
+fn handle_client(
+    mut stream: TcpStream,
+    state: &Mutex<WebState>,
+    timeline: &Mutex<Timeline>,
+) -> std::io::Result<()> {
     let request = read_request(&mut stream)?;
     let path = request.path.split('?').next().unwrap_or("/");
     let head_only = request.method == "HEAD";
@@ -221,12 +228,185 @@ fn handle_client(mut stream: TcpStream, state: &Mutex<WebState>) -> std::io::Res
                 false,
             )
         }
+        ("GET" | "HEAD", "/timeline.json") => {
+            let body = {
+                let guard = timeline.lock().expect("timeline");
+                serde_json::to_vec(&guard.summary()).unwrap_or_else(|_| b"{}".to_vec())
+            };
+            write_response(
+                &mut stream,
+                200,
+                "application/json; charset=utf-8",
+                &body,
+                head_only,
+            )
+        }
+        ("GET" | "HEAD", path) if path.starts_with("/timeline/") => {
+            serve_timeline_view(&mut stream, timeline, path, head_only)
+        }
+        ("POST", "/self-check") => {
+            let next = self_check(state, timeline, &request.body);
+            let code = if next.get("ok").and_then(Value::as_bool) == Some(true) {
+                200
+            } else {
+                400
+            };
+            let body = serde_json::to_vec(&next).unwrap_or_else(|_| b"{}".to_vec());
+            write_response(
+                &mut stream,
+                code,
+                "application/json; charset=utf-8",
+                &body,
+                false,
+            )
+        }
+        ("POST", "/timeline/views") => {
+            let next = save_views(timeline, &request.body);
+            let code = if next.get("ok").and_then(Value::as_bool) == Some(true) {
+                200
+            } else {
+                400
+            };
+            let body = serde_json::to_vec(&next).unwrap_or_else(|_| b"{}".to_vec());
+            write_response(
+                &mut stream,
+                code,
+                "application/json; charset=utf-8",
+                &body,
+                false,
+            )
+        }
         ("GET" | "HEAD", other) if other.starts_with("/vendor/") => {
             let rel = other.trim_start_matches('/');
             serve_file(&mut stream, web_root().join(rel), head_only)
         }
         _ => write_response(
             &mut stream,
+            404,
+            "text/plain; charset=utf-8",
+            b"not found",
+            head_only,
+        ),
+    }
+}
+
+fn self_check(state: &Mutex<WebState>, timeline: &Mutex<Timeline>, body: &[u8]) -> Value {
+    let payload: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+    let prompt = payload
+        .get("prompt")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let script = payload
+        .get("script")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .unwrap_or_else(|| state.lock().expect("web state").script.clone());
+    let name = state.lock().expect("web state").name.clone();
+    let path = state.lock().expect("web state").script_path.clone();
+    let loaded = evaluate_script(&name, &path, script.clone());
+    let ok = loaded.status.get("ok").and_then(Value::as_bool) == Some(true);
+    let round = Round {
+        id: 0,
+        prompt,
+        script,
+        ok,
+        error: loaded
+            .status
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        inspect_text: loaded
+            .status
+            .get("inspect_text")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        engine_ms: loaded
+            .status
+            .get("engine_ms")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0),
+        triangles: loaded
+            .status
+            .get("triangles")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+        vertices: loaded
+            .status
+            .get("vertices")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+        llm_note: llm_note(),
+        review: review_note(ok),
+        views: Default::default(),
+    };
+    let stored = timeline.lock().expect("timeline").push(round);
+    if ok {
+        let mut status = loaded.status.clone();
+        *state.lock().expect("web state") = loaded;
+        if let Some(object) = status.as_object_mut() {
+            object.insert("round".to_string(), round_json(&stored));
+        }
+        status
+    } else {
+        json!({
+            "ok": false,
+            "error": stored.error,
+            "engine_ms": stored.engine_ms,
+            "round": round_json(&stored),
+        })
+    }
+}
+
+fn save_views(timeline: &Mutex<Timeline>, body: &[u8]) -> Value {
+    let payload: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+    let Some(id) = payload.get("id").and_then(Value::as_u64) else {
+        return json!({ "ok": false, "error": "缺少轮次 id" });
+    };
+    let Some(views) = payload.get("views").and_then(Value::as_object) else {
+        return json!({ "ok": false, "error": "缺少四视图" });
+    };
+    let mut decoded = std::collections::HashMap::new();
+    for name in ["front", "right", "top", "iso"] {
+        let Some(data) = views.get(name).and_then(Value::as_str) else {
+            return json!({ "ok": false, "error": format!("缺少{name}视图") });
+        };
+        match decode_png_data_url(data) {
+            Ok(png) => {
+                decoded.insert(name.to_string(), png);
+            }
+            Err(err) => return json!({ "ok": false, "error": err }),
+        }
+    }
+    match timeline.lock().expect("timeline").attach_views(id, decoded) {
+        Ok(round) => json!({ "ok": true, "round": round_json(&round) }),
+        Err(err) => json!({ "ok": false, "error": err }),
+    }
+}
+
+fn serve_timeline_view(
+    stream: &mut TcpStream,
+    timeline: &Mutex<Timeline>,
+    path: &str,
+    head_only: bool,
+) -> std::io::Result<()> {
+    let rest = path.trim_start_matches("/timeline/");
+    let mut parts = rest.split('/');
+    let id = parts.next().and_then(|value| value.parse::<u64>().ok());
+    let file = parts.next().unwrap_or("");
+    let name = file.strip_suffix(".png").unwrap_or("");
+    let png = match (id, name) {
+        (Some(id), "front" | "right" | "top" | "iso") => {
+            timeline.lock().expect("timeline").view_png(id, name)
+        }
+        _ => None,
+    };
+    match png {
+        Some(bytes) => write_response(stream, 200, "image/png", &bytes, head_only),
+        None => write_response(
+            stream,
             404,
             "text/plain; charset=utf-8",
             b"not found",

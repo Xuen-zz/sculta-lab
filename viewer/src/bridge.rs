@@ -113,12 +113,7 @@ fn eval_parts(script: &str) -> Result<Value, EvalErr> {
         .and_then(Value::as_f64)
         .unwrap_or(0.0);
     if eval.status != 0 {
-        let text = eval_json
-            .as_ref()
-            .and_then(|value| value.get("text"))
-            .and_then(Value::as_str)
-            .map(str::to_string)
-            .unwrap_or_else(|| join_output(&eval.stdout, &eval.stderr));
+        let text = eval_message(eval_json.as_ref(), &eval.stdout, &eval.stderr);
         return Err(EvalErr {
             engine_ms,
             message: text,
@@ -172,12 +167,7 @@ fn evaluate_prepared(script: &str) -> Result<EvalOk, EvalErr> {
         .and_then(|value| value.get("elapsed_ms"))
         .and_then(Value::as_f64)
         .unwrap_or(0.0);
-    let eval_text = eval_json
-        .as_ref()
-        .and_then(|value| value.get("text"))
-        .and_then(Value::as_str)
-        .map(str::to_string)
-        .unwrap_or_else(|| join_output(&eval.stdout, &eval.stderr));
+    let eval_text = eval_message(eval_json.as_ref(), &eval.stdout, &eval.stderr);
 
     if eval.status != 0 || !glb_path.is_file() {
         let _ = fs::remove_dir_all(&work);
@@ -285,6 +275,17 @@ fn run_sculta(bin: &Path, args: &[&str], stdin: Option<&str>) -> Result<ProcOut,
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
     })
+}
+
+fn eval_message(eval_json: Option<&Value>, stdout: &str, stderr: &str) -> String {
+    for key in ["text", "error"] {
+        if let Some(text) = eval_json.and_then(|value| value.get(key)).and_then(Value::as_str) {
+            if !text.trim().is_empty() {
+                return text.to_string();
+            }
+        }
+    }
+    join_output(stdout, stderr)
 }
 
 fn parse_json(text: &str) -> Option<Value> {

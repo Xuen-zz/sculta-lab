@@ -15,7 +15,7 @@
       }
       #app {
         display: grid;
-        grid-template-rows: auto 1fr auto;
+        grid-template-rows: auto 1fr auto auto;
         height: 100%;
       }
       header,
@@ -102,6 +102,41 @@
         font-size: 13px;
         color: #334155;
       }
+      #timeline {
+        background: #eef2f6;
+        border-top: 1px solid #c5ccd6;
+        padding: 8px 16px 10px;
+      }
+      #timeline h2 {
+        margin: 0 0 6px;
+        font-size: 14px;
+      }
+      #timeline .views {
+        display: flex;
+        gap: 8px;
+        margin-top: 6px;
+      }
+      #timeline figure {
+        margin: 0;
+      }
+      #timeline img {
+        width: 120px;
+        height: 80px;
+        object-fit: contain;
+        background: #d5dbe3;
+        border: 1px solid #c5ccd6;
+      }
+      #timeline figcaption,
+      #check-note {
+        font-size: 12px;
+        color: #4b5563;
+      }
+      #prompt {
+        width: 100%;
+        height: 56px;
+        box-sizing: border-box;
+        font: 12px/1.4 ui-monospace, monospace;
+      }
     </style>
     <script type="importmap">
       {
@@ -142,6 +177,12 @@
           </div>
           <h2>参数</h2>
           <div id="params"></div>
+          <h2>自检</h2>
+          <textarea id="prompt" spellcheck="false" placeholder="提示词"></textarea>
+          <div class="row">
+            <button id="self-check" type="button">运行自检</button>
+          </div>
+          <p id="check-note">尚未自检</p>
           <h2>脚本</h2>
           <textarea id="script" spellcheck="false"></textarea>
         </aside>
@@ -156,6 +197,18 @@
           <div id="warnings">尚未检查</div>
         </aside>
       </div>
+      <section id="timeline">
+        <h2>快照时间线</h2>
+        <div class="row">
+          <label>轮次 <input id="round-slider" type="range" min="1" max="1" value="1" /></label>
+          <span id="round-label">尚无快照</span>
+          <label><input id="compare-rounds" type="checkbox" /> 对比上一轮</label>
+          <button id="restore-round" type="button">恢复此轮</button>
+        </div>
+        <div id="round-note"></div>
+        <div class="views" id="round-views"></div>
+        <div class="views" id="compare-views"></div>
+      </section>
       <footer id="status">正在载入复古相机…</footer>
     </div>
     <script type="module" src="/app.js"></script>
