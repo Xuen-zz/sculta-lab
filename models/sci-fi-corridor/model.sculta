@@ -1,0 +1,107 @@
+# Modular sci-fi corridor wall panel for a 2 m x 3 m grid.
+# Z-up, metres. Decorated front faces -Y (Sculta front camera).
+# Flat back is the +Y plane.
+units("m")
+
+W = 2.0
+H = 3.0
+D = 0.160
+back_t = 0.032
+pillar_w = 0.155
+base_h = 0.185
+header_h = 0.255
+bay_z0 = base_h
+bay_z1 = H - header_h
+bay_h = bay_z1 - bay_z0
+inner_w = W - 2.0 * pillar_w
+lip = 0.028
+lip_d = D - back_t
+field_t = 0.020
+hex_r = 0.090
+hex_t = 0.034
+hex_dx = sqrt(3.0) * hex_r
+hex_dz = 1.5 * hex_r
+
+# Y layout: front at y=0, back at y=D.
+_back = box(W, back_t, H, z0=0) | move(0, D - back_t / 2.0, 0)
+_pillar_l = box(pillar_w, D, H, z0=0) | move(-W / 2.0 + pillar_w / 2.0, D / 2.0, 0)
+_pillar_r = box(pillar_w, D, H, z0=0) | move(W / 2.0 - pillar_w / 2.0, D / 2.0, 0)
+_base = box(inner_w, D, base_h, z0=0) | move(0, D / 2.0, 0)
+# Header is a rear block so the conduit can sit in a front channel.
+_header = box(inner_w, D - 0.078, header_h, z0=bay_z1) | move(0, D - (D - 0.078) / 2.0, 0)
+_header_cap = box(inner_w, D, 0.028, z0=H - 0.028) | move(0, D / 2.0, 0)
+_bay_lip_l = box(lip, lip_d, bay_h, z0=bay_z0) | move(-inner_w / 2.0 + lip / 2.0, lip_d / 2.0, 0)
+_bay_lip_r = box(lip, lip_d, bay_h, z0=bay_z0) | move(inner_w / 2.0 - lip / 2.0, lip_d / 2.0, 0)
+_bay_lip_b = box(inner_w - 2.0 * lip, lip_d, lip, z0=bay_z0) | move(0, lip_d / 2.0, 0)
+_bay_lip_t = box(inner_w - 2.0 * lip, lip_d, lip, z0=bay_z1 - lip) | move(0, lip_d / 2.0, 0)
+
+_groove = box(0.026, 0.016, H - 0.34, z0=0.17)
+
+hull = _back | add(_pillar_l) | add(_pillar_r) | add(_base) | add(_header) | add(_header_cap)
+  | add(_bay_lip_l) | add(_bay_lip_r) | add(_bay_lip_b) | add(_bay_lip_t)
+  | cut(_groove, at=[(-W / 2.0 + pillar_w / 2.0, 0.004, 0), (W / 2.0 - pillar_w / 2.0, 0.004, 0)])
+  | mat("hull_steel", color=(0.26, 0.29, 0.33), metallic=0.84, roughness=0.36)
+  | flat()
+  | group("panel/hull")
+
+field = box(inner_w - 2.0 * lip - 0.010, field_t, bay_h - 2.0 * lip - 0.010, z0=bay_z0 + lip + 0.005)
+  | move(0, D - back_t - field_t / 2.0, 0)
+  | mat("bay_dark", color=(0.10, 0.11, 0.13), metallic=0.50, roughness=0.64)
+  | flat()
+  | group("panel/field")
+
+_hex = cyl(hex_r - 0.004, hex_t, segs=6, axis=y) | rot(0, 30, 0)
+  | mat("armor_plate", color=(0.48, 0.51, 0.56), metallic=0.80, roughness=0.28)
+  | flat()
+# Tiles sit on the bed and stay behind the bay lip face.
+_hex_y = D - back_t - field_t - hex_t / 2.0 + 0.002
+_hex_margin = 0.008
+_hex_x_min = -inner_w / 2.0 + lip + _hex_margin + hex_dx / 2.0
+_hex_x_max = inner_w / 2.0 - lip - _hex_margin - hex_dx / 2.0
+_hex_z_min = bay_z0 + lip + _hex_margin + hex_r
+_hex_z_max = bay_z1 - lip - _hex_margin - hex_r
+_hex_pts = [
+  (
+    _hex_x_min + i * hex_dx + (hex_dx / 2.0 if (j % 2) == 1 else 0.0),
+    _hex_y,
+    _hex_z_min + j * hex_dz
+  )
+  for i in range(14) for j in range(22)
+  if (_hex_x_min + i * hex_dx + (hex_dx / 2.0 if (j % 2) == 1 else 0.0)) <= _hex_x_max
+  and (_hex_z_min + j * hex_dz) <= _hex_z_max
+]
+hexes = inst(_hex, at=_hex_pts, group="panel/armor", name="hex")
+
+conduit_r = 0.042
+conduit_z = H - 0.128
+conduit_y = 0.046
+conduit = cyl(conduit_r, inner_w - 0.050, segs=28, axis=x)
+  | move(0, conduit_y, conduit_z)
+  | mat("conduit_pipe", color=(0.64, 0.41, 0.20), metallic=0.90, roughness=0.24)
+  | smooth(40)
+  | group("panel/conduit")
+
+_collar = cyl(0.046, 0.032, segs=24, axis=x)
+  | mat("clamp_steel", color=(0.18, 0.20, 0.23), metallic=0.86, roughness=0.32)
+  | smooth(40)
+collar_l = _collar | move(-inner_w / 2.0 + 0.072, conduit_y, conduit_z)
+  | group("panel/conduit")
+collar_r = _collar | move(inner_w / 2.0 - 0.072, conduit_y, conduit_z)
+  | group("panel/conduit")
+
+_bolt = cyl(0.013, 0.012, segs=12, axis=y)
+  | mat("bolt_steel", color=(0.66, 0.68, 0.72), metallic=0.92, roughness=0.20)
+  | flat()
+_bolt_pts = [
+  (-W / 2.0 + pillar_w / 2.0, 0.006, 0.34),
+  (-W / 2.0 + pillar_w / 2.0, 0.006, 1.50),
+  (-W / 2.0 + pillar_w / 2.0, 0.006, 2.66),
+  (W / 2.0 - pillar_w / 2.0, 0.006, 0.34),
+  (W / 2.0 - pillar_w / 2.0, 0.006, 1.50),
+  (W / 2.0 - pillar_w / 2.0, 0.006, 2.66)
+]
+bolts = inst(_bolt, at=_bolt_pts, group="panel/hardware", name="bolt")
+
+assert abs(size_x(hull) - W) < 0.001, "panel width must stay 2 m"
+assert abs(size_z(hull) - H) < 0.001, "panel height must stay 3 m"
+assert grounded(hull, z=0), "panel sits on the floor grid"
