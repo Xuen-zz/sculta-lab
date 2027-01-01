@@ -2,7 +2,7 @@ import Cocoa
 import Foundation
 import WebKit
 
-final class LabApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate {
+final class LabApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandler {
     private var window: NSWindow?
     private var webView: WKWebView?
     private var viewer: Process?
@@ -167,7 +167,9 @@ final class LabApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     }
 
     private func showWindow() {
-        let view = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        let configuration = WKWebViewConfiguration()
+        configuration.userContentController.add(self, name: "exportGlb")
+        let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = self
         view.allowsBackForwardNavigationGestures = false
 
@@ -203,6 +205,19 @@ final class LabApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         )
         appItem.submenu = appMenu
         NSApp.mainMenu = mainMenu
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "exportGlb", let encoded = message.body as? String, let data = Data(base64Encoded: encoded) else {
+            return
+        }
+        let panel = NSSavePanel()
+        panel.canCreateDirectories = true
+        panel.nameFieldStringValue = "model.glb"
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            try? data.write(to: url)
+        }
     }
 
     private func stopViewerIfOwned() {

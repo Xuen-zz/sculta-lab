@@ -21,24 +21,35 @@ const roundViews = document.getElementById("round-views");
 const compareViews = document.getElementById("compare-views");
 const compareRounds = document.getElementById("compare-rounds");
 const modelTitleEl = document.getElementById("model-title");
-const modelMetaEl = document.getElementById("model-meta");
-const modelListEl = document.getElementById("model-list");
+const modelMetaEl = document.getElementById("size-badge");
+const assetListEl = document.getElementById("asset-list");
+const assetSearchEl = document.getElementById("asset-search");
+const autoRefreshEl = document.getElementById("auto-refresh");
 const animClipEl = document.getElementById("anim-clip");
 const animPlayEl = document.getElementById("anim-play");
 const animTimeEl = document.getElementById("anim-time");
 const animTimeLabelEl = document.getElementById("anim-time-label");
 const animNoteEl = document.getElementById("anim-note");
-const glbFileEl = document.getElementById("glb-file");
-const scriptFileEl = document.getElementById("script-file");
+const openFileEl = document.getElementById("open-file");
+const openFolderEl = document.getElementById("open-folder");
 const partTreeEl = document.getElementById("part-tree");
-const exportCheckEl = document.getElementById("export-check");
+const exportCheckEl = document.getElementById("export-checks");
+const exportDetailEl = document.getElementById("export-detail");
+const exportBadgeEl = document.getElementById("export-badge");
+const triLineEl = document.getElementById("tri-line");
+const statusSummaryEl = document.getElementById("status-summary");
 const nodeDetailEl = document.getElementById("node-detail");
+const partBadgeEl = document.getElementById("part-badge");
 const errorBannerEl = document.getElementById("error-banner");
-const updateNoteEl = document.getElementById("update-note");
+const updateDetailEl = document.getElementById("update-detail");
 const serverVersionEl = document.getElementById("server-version");
 const poseAngleEl = document.getElementById("pose-angle");
 const poseNoteEl = document.getElementById("pose-note");
 const appEl = document.getElementById("app");
+const scriptDrawerEl = document.getElementById("script-drawer");
+const toastEl = document.getElementById("toast");
+const toastTextEl = document.getElementById("toast-text");
+const updateModalEl = document.getElementById("update-modal");
 
 let timelineRounds = [];
 let currentModelKey = "";
@@ -56,6 +67,13 @@ let defaultPose = new Map();
 let hiddenOthers = false;
 let lastGlbBytes = null;
 let errorLine = 0;
+let assetCatalog = { models: [], runs: [] };
+let knownRunIds = new Set();
+let collapsedParts = new Set();
+let hoverNode = null;
+let uiMode = "preview";
+let scriptHeight = 180;
+let assetsPrimed = false;
 const clock = new THREE.Clock();
 const highlightMaterialStore = new Map();
 
@@ -116,6 +134,15 @@ function resize() {
 function setStatus(text, isError) {
   statusEl.textContent = text;
   statusEl.style.color = isError ? "#b42318" : "#334155";
+  if (statusSummaryEl) {
+    statusSummaryEl.textContent = text;
+    statusSummaryEl.style.color = isError ? "#b42318" : "#4b5563";
+  }
+}
+
+function showToast(text) {
+  toastTextEl.textContent = text;
+  toastEl.style.display = "block";
 }
 
 function showErrorBanner(text) {
@@ -248,6 +275,10 @@ function clearSelectionOverlay() {
     });
   }
   nodeDetailEl.textContent = "尚未选择零件";
+  if (partBadgeEl) {
+    partBadgeEl.textContent = "未选择";
+    partBadgeEl.className = "badge";
+  }
 }
 
 function clearModel() {
@@ -385,6 +416,39 @@ function findNodeByName(name) {
   return found;
 }
 
+function visibleChildren(obj) {
+  return (obj.children || []).filter((child) => !(child.userData && child.userData.skipMode));
+}
+
+function highlightHover(object) {
+  clearHover();
+  if (!object || object === selectedNode) return;
+  hoverNode = object;
+  object.traverse((child) => {
+    if (!child.isMesh || highlightMaterialStore.has(child)) return;
+    highlightMaterialStore.set(child, child.material);
+    child.material = new THREE.MeshBasicMaterial({ color: 0x7aa2d6, transparent: true, opacity: 0.55 });
+  });
+}
+
+function clearHover() {
+  if (!hoverNode) return;
+  hoverNode.traverse((child) => {
+    if (!child.isMesh || child === selectedNode) return;
+    const saved = highlightMaterialStore.get(child);
+    if (saved && selectedNode && selectedNode !== hoverNode) {
+      const selected = new Set();
+      selectedNode.traverse((node) => selected.add(node));
+      if (selected.has(child)) return;
+    }
+    if (saved) {
+      child.material = saved;
+      highlightMaterialStore.delete(child);
+    }
+  });
+  hoverNode = null;
+}
+
 function renderPartTree() {
   partTreeEl.innerHTML = "";
   if (!modelRoot) {
@@ -393,20 +457,39 @@ function renderPartTree() {
   }
   const addNode = (obj, depth) => {
     if (obj.userData && obj.userData.skipMode) return;
-    if (obj.isMesh || (obj.name && obj !== modelRoot) || obj.children.length) {
-      if (obj !== modelRoot || obj.name) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "tree-item";
-        button.style.paddingLeft = `${8 + depth * 12}px`;
-        button.textContent = obj.name || (obj.isMesh ? "未命名网格" : "未命名节点");
-        button.dataset.name = obj.name || "";
-        button.addEventListener("click", () => selectPart(obj));
-        partTreeEl.append(button);
-      }
+    const children = visibleChildren(obj);
+    const showSelf = obj !== modelRoot || Boolean(obj.name);
+    if (showSelf && (obj.isMesh || obj.name || children.length)) {
+      const row = document.createElement("div");
+      row.className = "tree-row";
+      row.style.paddingLeft = `${depth * 12}px`;
+      row.dataset.name = obj.name || "";
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "tree-toggle";
+      const key = obj.uuid;
+      toggle.textContent = children.length ? (collapsedParts.has(key) ? "▸" : "▾") : "";
+      toggle.addEventListener("click", (event) => {
+        event.stopPropagation();
+        if (!children.length) return;
+        if (collapsedParts.has(key)) collapsedParts.delete(key);
+        else collapsedParts.add(key);
+        renderPartTree();
+      });
+      const name = document.createElement("button");
+      name.type = "button";
+      name.className = "tree-name tree-item";
+      name.textContent = obj.name || (obj.isMesh ? "未命名网格" : "未命名节点");
+      name.addEventListener("click", () => selectPart(obj));
+      row.append(toggle, name);
+      row.addEventListener("mouseenter", () => highlightHover(obj));
+      row.addEventListener("mouseleave", () => clearHover());
+      if (selectedNode && selectedNode.uuid === obj.uuid) row.classList.add("active");
+      partTreeEl.append(row);
     }
-    const nextDepth = obj === modelRoot ? depth : depth + 1;
-    for (const child of obj.children) addNode(child, obj === modelRoot ? 0 : nextDepth);
+    if (collapsedParts.has(obj.uuid)) return;
+    const nextDepth = showSelf && obj !== modelRoot ? depth + 1 : depth;
+    for (const child of children) addNode(child, obj === modelRoot ? 0 : nextDepth);
   };
   addNode(modelRoot, 0);
   if (!partTreeEl.children.length) partTreeEl.textContent = "这个导出没有可显示的零件名";
@@ -461,14 +544,37 @@ function selectPart(object, hideOthers) {
     atOrigin ? "这个节点的原点在世界原点" : "这个节点的原点不在世界原点",
     pivot ? `导出 pivot ${pivot}` : "导出没有单独的 pivot 标记",
   ].join("\n");
-  for (const button of partTreeEl.querySelectorAll("button.tree-item")) {
-    button.classList.toggle("active", button.dataset.name === (object.name || ""));
+  partBadgeEl.textContent = object.name || "已选择";
+  partBadgeEl.className = "badge ok";
+  renderPartTree();
+}
+
+function checkRow(label, state, detail, tip) {
+  const row = document.createElement("div");
+  row.className = "check-row";
+  const dot = document.createElement("span");
+  dot.className = `dot ${state}`;
+  const text = document.createElement("span");
+  text.textContent = detail ? `${label} · ${detail}` : label;
+  row.append(dot, text);
+  if (tip) {
+    const hint = document.createElement("span");
+    hint.className = "hint";
+    hint.textContent = "?";
+    hint.title = tip;
+    row.append(hint);
   }
+  return row;
 }
 
 function renderExportCheck(check, displayedTriangles) {
+  exportCheckEl.innerHTML = "";
   if (!check || (check.ok === false && !check.bbox)) {
-    exportCheckEl.textContent = (check && check.error) || "尚未读取 GLB";
+    exportBadgeEl.textContent = "未通过";
+    exportBadgeEl.className = "badge bad";
+    triLineEl.textContent = (check && check.error) || "尚未读取 GLB";
+    triLineEl.className = "tri-line warn";
+    exportDetailEl.textContent = "";
     return;
   }
   const size = check.size || (check.bbox && check.bbox.size) || [0, 0, 0];
@@ -476,47 +582,137 @@ function renderExportCheck(check, displayedTriangles) {
   const pivot = check.pivot || {};
   const expected = pivot.expected || [];
   const actual = pivot.actual || [];
-  const lines = [
+  const engineTris = check.inspect_triangles;
+  const glbTris = check.glb_triangles ?? displayedTriangles;
+  const countsEqual = engineTris == null || Number(engineTris) === 0 || Number(engineTris) === Number(glbTris);
+  const screenMatch = displayedTriangles == null || glbTris == null || Number(displayedTriangles) === Number(glbTris);
+  triLineEl.textContent = `三角面 引擎 ${engineTris ?? "—"} · 导出 ${glbTris ?? "—"} · 屏幕 ${displayedTriangles ?? "—"}`;
+  triLineEl.className = `tri-line ${countsEqual && screenMatch ? "ok" : "warn"}`;
+  const sizeState = check.size_compare && check.size_compare.compared
+    ? (check.size_compare.match ? "ok" : "bad")
+    : "ok";
+  exportCheckEl.append(
+    checkRow("尺寸", sizeState, `${Number(size[0]).toFixed(1)} × ${Number(size[1]).toFixed(1)} × ${Number(size[2]).toFixed(1)} ${unit}`, check.size_compare && check.size_compare.note),
+    checkRow(
+      "枢轴",
+      pivot.ok === false ? "warn" : "ok",
+      pivot.ok === false ? "位置不符" : "通过",
+      [pivot.note, expected.length === 3 ? `期望 (${expected.map((value) => Number(value).toFixed(3)).join(", ")})，实际 (${(actual || []).map((value) => Number(value).toFixed(3)).join(", ")})` : "", pivot.warning || ""].filter(Boolean).join("。"),
+    ),
+    checkRow("朝向", check.sculta_yup === false ? "warn" : "ok", check.sculta_yup === false ? "未声明" : "Y-up", check.orientation || ""),
+    checkRow("法线", Number(check.normals_missing_primitives) > 0 ? "warn" : "ok", Number(check.normals_missing_primitives) > 0 ? "有缺失" : "齐全"),
+    checkRow("UV", (check.uv_channels || []).length ? "ok" : "warn", (check.uv_channels || []).length ? check.uv_channels.join(", ") : "没有 UV"),
+  );
+  const passed = check.ok !== false && sizeState !== "bad" && countsEqual && screenMatch;
+  exportBadgeEl.textContent = passed ? "通过" : "需查看";
+  exportBadgeEl.className = `badge ${passed ? "ok" : "warn"}`;
+  exportDetailEl.textContent = [
     `来源：${check.source || "final GLB"}`,
     `脚本单位 ${unit}，文件坐标是米`,
-    `尺寸 ${Number(size[0]).toFixed(3)} × ${Number(size[1]).toFixed(3)} × ${Number(size[2]).toFixed(3)} ${unit}`,
     check.orientation || "",
     pivot.note || "",
-    expected.length === 3
-      ? `枢轴期望 (${expected.map((value) => Number(value).toFixed(3)).join(", ")})，实际 (${actual.map((value) => Number(value).toFixed(3)).join(", ")})`
-      : "",
     pivot.warning || "",
-    check.size_compare && check.size_compare.compared
-      ? `源场景尺寸与导出 GLB：${check.size_compare.match ? "一致" : "超出公差"}`
-      : "",
     `材质 ${check.materials ?? "—"}`,
-    `UV：${(check.uv_channels || []).length ? check.uv_channels.join(", ") : "没有 UV 通道"}`,
-    `导出 GLB 三角面 ${check.glb_triangles ?? displayedTriangles}`,
-    `引擎三角面 ${check.inspect_triangles ?? "—"}`,
     `动画剪辑 ${check.animation_clips ?? 0}`,
     check.animation_note || "",
+  ].filter(Boolean).join("\n");
+  modelMetaEl.textContent = `${unit || "单位未知"} · ${Number(size[0]).toFixed(1)} × ${Number(size[1]).toFixed(1)} × ${Number(size[2]).toFixed(1)} ${unit}`;
+}
+
+function assetMatches(item, query) {
+  if (!query) return true;
+  const hay = `${item.name || ""} ${item.path || ""}`.toLowerCase();
+  return hay.includes(query);
+}
+
+function renderAssetList() {
+  const query = (assetSearchEl.value || "").trim().toLowerCase();
+  assetListEl.innerHTML = "";
+  const groups = [
+    ["models", assetCatalog.models || []],
+    ["logs/runs", assetCatalog.runs || []],
   ];
-  if (displayedTriangles != null && check.glb_triangles != null && Number(displayedTriangles) !== Number(check.glb_triangles)) {
-    lines.push(`屏幕上的网格三角面 ${displayedTriangles}，与服务器 GLB 读回不一致`);
+  for (const [title, items] of groups) {
+    const shown = items.filter((item) => assetMatches(item, query));
+    const group = document.createElement("section");
+    group.className = "asset-group";
+    const heading = document.createElement("h2");
+    heading.textContent = title;
+    group.append(heading);
+    if (!shown.length) {
+      const empty = document.createElement("p");
+      empty.className = "asset-path";
+      empty.textContent = "没有匹配的资产";
+      group.append(empty);
+    }
+    for (const item of shown) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "asset-item";
+      button.dataset.path = item.path || item.glb || item.script || "";
+      const name = document.createElement("span");
+      name.className = "asset-name";
+      name.textContent = item.name || item.path;
+      const path = document.createElement("span");
+      path.className = "asset-path";
+      path.textContent = item.path || "";
+      button.append(name, path);
+      button.addEventListener("click", () => loadAsset(item));
+      group.append(button);
+    }
+    assetListEl.append(group);
   }
-  exportCheckEl.textContent = lines.filter(Boolean).join("\n");
-  const box = check.size || size;
-  modelMetaEl.textContent = `${unit || "单位未知"} · ${Number(box[0]).toFixed(1)} × ${Number(box[1]).toFixed(1)} × ${Number(box[2]).toFixed(1)} ${unit} · 左键环绕，滚轮缩放，右键平移`;
 }
 
 async function refreshModelList() {
-  const data = await fetch("/models.json").then((res) => res.json());
-  modelListEl.innerHTML = "";
-  const placeholder = document.createElement("option");
-  placeholder.value = "";
-  placeholder.textContent = "选择 models 里的脚本";
-  modelListEl.append(placeholder);
-  for (const item of data.models || []) {
-    const option = document.createElement("option");
-    option.value = item.path;
-    option.textContent = item.name || item.path;
-    modelListEl.append(option);
+  const data = await fetch("/assets.json").then((res) => res.json());
+  assetCatalog = data;
+  const runs = data.runs || [];
+  const newest = runs[0];
+  const fresh = assetsPrimed && newest && !knownRunIds.has(newest.id);
+  for (const run of runs) knownRunIds.add(run.id);
+  assetsPrimed = true;
+  renderAssetList();
+  if (fresh && autoRefreshEl.checked) await loadAsset(newest);
+}
+
+async function loadAsset(item) {
+  if (!item) return;
+  setStatus(`正在载入 ${item.name || item.path}…`, false);
+  if (item.kind === "sculta" || (item.script && item.kind !== "glb")) {
+    if (item.kind === "run" && item.script) {
+      const script = await fetch(`/lab-file?path=${encodeURIComponent(item.script)}`).then((res) => res.text());
+      await recompute({ name: item.name, script_path: item.script, script });
+      return;
+    }
+    await recompute({ path: item.path });
+    return;
   }
+  const filePath = item.glb || item.path;
+  const buffer = await fetch(`/lab-file?path=${encodeURIComponent(filePath)}`).then((res) => {
+    if (!res.ok) throw new Error("无法读取模型文件");
+    return res.arrayBuffer();
+  });
+  await showExternalGlb(item.name || filePath, buffer);
+}
+
+async function loadLocalFile(file) {
+  const name = file.name || "未命名";
+  const lower = name.toLowerCase();
+  setStatus(`正在载入 ${name}…`, false);
+  if (lower.endsWith(".sculta")) {
+    await recompute({ name, script_path: name, script: await file.text() });
+    return;
+  }
+  if (lower.endsWith(".gltf")) {
+    await showExternalGlb(name, await file.text());
+    return;
+  }
+  if (lower.endsWith(".glb")) {
+    await showExternalGlb(name, await file.arrayBuffer());
+    return;
+  }
+  setStatus(`不支持的文件 ${name}`, true);
 }
 
 async function recompute(body) {
@@ -590,15 +786,16 @@ async function showStatus(status, fit) {
   renderExportCheck(status.export_check, glbTris);
   const unitText = status.unit ? ` · ${status.unit}` : "";
   setStatus(
-    `${fileName}${unitText} · 引擎 ${Number(status.engine_ms).toFixed(2)} ms · 引擎三角面 ${engineTris} · 导出 GLB 三角面 ${glbTris} · 顶点 ${status.vertices}${warningText} · ${wasmNote}`,
+    `${fileName}${unitText} · 三角面 ${glbTris} · 顶点 ${status.vertices}${warningText}`,
     warnings.length > 0,
   );
 }
 
 async function showExternalGlb(name, buffer) {
   const loader = new GLTFLoader();
-  lastGlbBytes = buffer;
-  const gltf = await loader.parseAsync(buffer, "");
+  const payload = typeof buffer === "string" ? buffer : buffer;
+  lastGlbBytes = typeof buffer === "string" ? new TextEncoder().encode(buffer).buffer : buffer;
+  const gltf = await loader.parseAsync(payload, "");
   viewingExternalGlb = true;
   currentModelKey = `glb:${name}`;
   scriptEl.value = "";
@@ -621,12 +818,12 @@ async function showExternalGlb(name, buffer) {
   rememberPose(modelRoot);
   drawConnectionLine();
   const glbTris = countExportedGlbTriangles(modelRoot);
-  let check = inspectGlbBytes(buffer);
+  let check = inspectGlbBytes(lastGlbBytes);
   try {
-    const serverCheck = await fetch("/export-check", { method: "POST", body: buffer }).then((res) => res.json());
+    const serverCheck = await fetch("/export-check", { method: "POST", body: lastGlbBytes }).then((res) => res.json());
     if (serverCheck && serverCheck.bbox) check = serverCheck;
   } catch (err) {
-    check = inspectGlbBytes(buffer);
+    check = inspectGlbBytes(lastGlbBytes);
   }
   compareViewportSize(check);
   renderExportCheck(check, glbTris);
@@ -871,37 +1068,65 @@ document.getElementById("restore-round").addEventListener("click", () => {
   promptEl.value = round.prompt || "";
   recompute({ script: round.script });
 });
-document.getElementById("open-model").addEventListener("click", () => {
-  if (!modelListEl.value) {
-    setStatus("请先选择一个模型脚本", true);
-    return;
-  }
-  recompute({ path: modelListEl.value });
+document.getElementById("check-update").addEventListener("click", () => {
+  updateModalEl.classList.add("open");
+});
+document.getElementById("update-close").addEventListener("click", () => {
+  updateModalEl.classList.remove("open");
+});
+document.getElementById("toast-close").addEventListener("click", () => {
+  toastEl.style.display = "none";
 });
 document.getElementById("update-app").addEventListener("click", async () => {
-  updateNoteEl.textContent = "正在从 GitHub 拉取…";
+  updateDetailEl.textContent = "正在从 GitHub 拉取…";
   const response = await fetch("/update", { method: "POST" });
   const result = await response.json();
   if (!result.ok) {
-    updateNoteEl.textContent = result.error || "更新失败";
+    updateDetailEl.textContent = result.error || "更新失败";
+    showToast(result.error || "更新失败");
     return;
   }
   const kept = (result.kept_user_models || []).join("、") || "没有额外的用户模型目录";
-  updateNoteEl.textContent = `已更新 ${result.ref} @ ${result.commit}。替换了 ${(result.replaced || []).join("、")}。保留：${kept}。未替换：${(result.unchanged || []).join("、")}。${result.note || ""}`;
+  const detail = `已更新 ${result.ref} @ ${result.commit}。替换了 ${(result.replaced || []).join("、")}。保留：${kept}。未替换：${(result.unchanged || []).join("、")}。${result.note || ""}`;
+  updateDetailEl.textContent = detail;
+  showToast(`已更新 ${result.ref} @ ${result.commit}`);
   await refreshModelList();
 });
-glbFileEl.addEventListener("change", async () => {
-  const file = glbFileEl.files && glbFileEl.files[0];
+openFileEl.addEventListener("change", async () => {
+  const file = openFileEl.files && openFileEl.files[0];
   if (!file) return;
-  setStatus(`正在载入 ${file.name}…`, false);
-  await showExternalGlb(file.name, await file.arrayBuffer());
+  await loadLocalFile(file);
+  openFileEl.value = "";
 });
-scriptFileEl.addEventListener("change", async () => {
-  const file = scriptFileEl.files && scriptFileEl.files[0];
-  if (!file) return;
-  const script = await file.text();
-  await recompute({ name: file.name, script_path: file.name, script });
+openFolderEl.addEventListener("change", async () => {
+  const files = Array.from(openFolderEl.files || []);
+  const preferred = files.find((file) => file.name === "model.sculta")
+    || files.find((file) => /\.(sculta|glb|gltf)$/i.test(file.name));
+  if (!preferred) {
+    setStatus("这个文件夹里没有 .sculta、.glb 或 .gltf", true);
+    return;
+  }
+  await loadLocalFile(preferred);
+  openFolderEl.value = "";
 });
+document.getElementById("refresh-assets").addEventListener("click", () => refreshModelList());
+assetSearchEl.addEventListener("input", renderAssetList);
+document.getElementById("tab-assets").addEventListener("click", () => setSideTab("assets"));
+document.getElementById("tab-parts").addEventListener("click", () => setSideTab("parts"));
+document.getElementById("mode-preview").addEventListener("click", () => setUiMode("preview"));
+document.getElementById("mode-engineering").addEventListener("click", () => setUiMode("engineering"));
+document.getElementById("run-script").addEventListener("click", (event) => {
+  event.stopPropagation();
+  recompute({ script: scriptEl.value });
+});
+document.getElementById("script-head").addEventListener("click", () => {
+  scriptDrawerEl.classList.toggle("collapsed");
+  const collapsed = scriptDrawerEl.classList.contains("collapsed");
+  scriptDrawerEl.style.height = collapsed ? "28px" : `${scriptHeight}px`;
+  document.getElementById("script-state").textContent = collapsed ? "展开" : "收起";
+  refitViewport();
+});
+document.getElementById("export-glb").addEventListener("click", exportCurrentGlb);
 animClipEl.addEventListener("change", () => playClip(Number(animClipEl.value)));
 animPlayEl.addEventListener("click", () => {
   if (!activeAction) return;
@@ -967,10 +1192,26 @@ window.addEventListener("keydown", (event) => {
     event.preventDefault();
     recompute({ script: scriptEl.value });
   }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "j") {
+    event.preventDefault();
+    if (uiMode !== "engineering") setUiMode("engineering");
+    scriptDrawerEl.classList.toggle("collapsed");
+    const collapsed = scriptDrawerEl.classList.contains("collapsed");
+    scriptDrawerEl.style.height = collapsed ? "28px" : `${scriptHeight}px`;
+    document.getElementById("script-state").textContent = collapsed ? "展开" : "收起";
+    refitViewport();
+  }
 });
-window.addEventListener("resize", resize);
+window.addEventListener("resize", () => {
+  resize();
+  if (modelRoot) fitCamera(modelRoot);
+});
 resize();
 syncScriptLines();
+setUiMode("preview");
+bindDropTarget();
+bindScriptResize();
+if (new URLSearchParams(location.search).get("drop") === "1") document.body.classList.add("dragging");
 
 let pageRevision = 0;
 let viewerBusy = false;
@@ -1037,6 +1278,10 @@ setInterval(async () => {
     viewerBusy = false;
   }
 }, 1000);
+
+setInterval(() => {
+  if (autoRefreshEl.checked) refreshModelList().catch(() => {});
+}, 2000);
 
 function showServerVersion(identity) {
   if (!identity) {
@@ -1154,6 +1399,100 @@ function setViewportFill(fill) {
   appEl.classList.toggle("viewport-fill", fill);
   resize();
   if (modelRoot) fitCamera(modelRoot);
+}
+
+function refitViewport() {
+  resize();
+  if (modelRoot) fitCamera(modelRoot);
+}
+
+function setUiMode(mode) {
+  uiMode = mode;
+  appEl.classList.toggle("preview", mode === "preview");
+  appEl.classList.toggle("engineering", mode === "engineering");
+  document.getElementById("mode-preview").classList.toggle("active", mode === "preview");
+  document.getElementById("mode-engineering").classList.toggle("active", mode === "engineering");
+  if (mode === "engineering") scriptDrawerEl.style.height = `${scriptHeight}px`;
+  refitViewport();
+}
+
+function setSideTab(tab) {
+  document.getElementById("asset-pane").hidden = tab !== "assets";
+  document.getElementById("part-pane").hidden = tab !== "parts";
+  document.getElementById("tab-assets").classList.toggle("active", tab === "assets");
+  document.getElementById("tab-parts").classList.toggle("active", tab === "parts");
+}
+
+async function exportCurrentGlb() {
+  if (!lastGlbBytes) {
+    showToast("还没有可导出的 GLB");
+    return;
+  }
+  const bytes = lastGlbBytes instanceof ArrayBuffer ? lastGlbBytes : lastGlbBytes.buffer;
+  if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.exportGlb) {
+    const blob = new Blob([bytes]);
+    const buffer = await blob.arrayBuffer();
+    const binary = Array.from(new Uint8Array(buffer), (value) => String.fromCharCode(value)).join("");
+    window.webkit.messageHandlers.exportGlb.postMessage(btoa(binary));
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([bytes], { type: "model/gltf-binary" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "model.glb";
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function bindDropTarget() {
+  let depth = 0;
+  window.addEventListener("dragenter", (event) => {
+    event.preventDefault();
+    depth += 1;
+    document.body.classList.add("dragging");
+  });
+  window.addEventListener("dragover", (event) => {
+    event.preventDefault();
+  });
+  window.addEventListener("dragleave", (event) => {
+    event.preventDefault();
+    depth = Math.max(0, depth - 1);
+    if (!depth) document.body.classList.remove("dragging");
+  });
+  window.addEventListener("drop", async (event) => {
+    event.preventDefault();
+    depth = 0;
+    document.body.classList.remove("dragging");
+    const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
+    if (!file) return;
+    const lower = file.name.toLowerCase();
+    if (!lower.endsWith(".sculta") && !lower.endsWith(".glb")) {
+      setStatus("请拖入 .sculta 或 .glb", true);
+      return;
+    }
+    await loadLocalFile(file);
+  });
+}
+
+function bindScriptResize() {
+  const handle = document.getElementById("script-resize");
+  handle.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    const startY = event.clientY;
+    const startHeight = scriptDrawerEl.getBoundingClientRect().height;
+    const move = (moveEvent) => {
+      scriptHeight = Math.max(96, Math.min(window.innerHeight * 0.45, startHeight + (startY - moveEvent.clientY)));
+      scriptDrawerEl.style.height = `${scriptHeight}px`;
+      resize();
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      refitViewport();
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  });
 }
 
 renderer.setAnimationLoop(() => {

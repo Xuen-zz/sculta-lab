@@ -259,6 +259,19 @@ fn handle_client(
                 head_only,
             )
         }
+        ("GET" | "HEAD", "/assets.json") => {
+            let body = serde_json::to_vec(&list_assets()).unwrap_or_else(|_| b"{}".to_vec());
+            write_response(
+                &mut stream,
+                200,
+                "application/json; charset=utf-8",
+                &body,
+                head_only,
+            )
+        }
+        ("GET" | "HEAD", "/lab-file") => {
+            serve_lab_file(&mut stream, &request.path, head_only)
+        }
         ("POST", "/update") => {
             let next = update_from_github();
             let code = if next.get("ok").and_then(Value::as_bool) == Some(true) {
@@ -830,6 +843,165 @@ fn list_models() -> Value {
     json!({ "models": models })
 }
 
+fn list_assets() -> Value {
+    let mut models = Vec::new();
+    collect_model_assets(&repo_root().join("models"), &mut models);
+    models.sort_by(|a, b| {
+        a.get("name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .cmp(b.get("name").and_then(Value::as_str).unwrap_or(""))
+    });
+    let mut runs = list_runs();
+    runs.sort_by(|a, b| {
+        b.get("id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .cmp(a.get("id").and_then(Value::as_str).unwrap_or(""))
+    });
+    json!({ "models": models, "runs": runs })
+}
+
+fn collect_model_assets(dir: &Path, models: &mut Vec<Value>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_model_assets(&path, models);
+            continue;
+        }
+        let ext = path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if !matches!(ext.as_str(), "sculta" | "glb" | "gltf") {
+            continue;
+        }
+        let Ok(relative) = path.strip_prefix(repo_root()) else {
+            continue;
+        };
+        let relative = relative.to_string_lossy().replace('\\', "/");
+        let trimmed = relative.strip_prefix("models/").unwrap_or(&relative);
+        let name = Path::new(trimmed)
+            .parent()
+            .and_then(|parent| parent.file_name())
+            .and_then(|value| value.to_str())
+            .filter(|value| !value.is_empty())
+            .unwrap_or(trimmed)
+            .to_string();
+        models.push(json!({
+            "path": relative,
+            "name": name,
+            "kind": ext,
+            "group": "models",
+        }));
+    }
+}
+
+fn list_runs() -> Vec<Value> {
+    let root = repo_root().join("logs/runs");
+    let Ok(entries) = fs::read_dir(&root) else {
+        return Vec::new();
+    };
+    let mut runs = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let id = entry.file_name().to_string_lossy().to_string();
+        let script = path.join("script.txt");
+        let glb = path.join("model.glb");
+        if !script.is_file() && !glb.is_file() {
+            continue;
+        }
+        let script_rel = format!("logs/runs/{id}/script.txt");
+        let glb_rel = format!("logs/runs/{id}/model.glb");
+        runs.push(json!({
+            "id": id,
+            "name": id,
+            "path": format!("logs/runs/{id}"),
+            "kind": "run",
+            "group": "logs/runs",
+            "script": if script.is_file() { json!(script_rel) } else { Value::Null },
+            "glb": if glb.is_file() { json!(glb_rel) } else { Value::Null },
+        }));
+    }
+    runs
+}
+
+fn serve_lab_file(stream: &mut TcpStream, raw_path: &str, head_only: bool) -> std::io::Result<()> {
+    let Some(relative) = query_value(raw_path, "path") else {
+        return write_response(
+            stream,
+            400,
+            "text/plain; charset=utf-8",
+            "缺少 path".as_bytes(),
+            head_only,
+        );
+    };
+    let Some(path) = allowed_lab_file(&relative) else {
+        return write_response(
+            stream,
+            404,
+            "text/plain; charset=utf-8",
+            b"not found",
+            head_only,
+        );
+    };
+    let body = fs::read(&path)?;
+    write_response(stream, 200, mime_for(&path), &body, head_only)
+}
+
+fn allowed_lab_file(relative: &str) -> Option<PathBuf> {
+    if relative.contains("..") || relative.starts_with('/') || relative.contains('\\') {
+        return None;
+    }
+    if !(relative.starts_with("models/") || relative.starts_with("logs/runs/")) {
+        return None;
+    }
+    let root = fs::canonicalize(repo_root()).ok()?;
+    let path = fs::canonicalize(repo_root().join(relative)).ok()?;
+    if path.starts_with(&root) && path.is_file() {
+        Some(path)
+    } else {
+        None
+    }
+}
+
+fn query_value(raw_path: &str, key: &str) -> Option<String> {
+    let query = raw_path.split_once('?')?.1;
+    for pair in query.split('&') {
+        let mut parts = pair.splitn(2, '=');
+        if parts.next() == Some(key) {
+            return Some(percent_decode(parts.next().unwrap_or("")));
+        }
+    }
+    None
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::new();
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            let hex = &input[index + 1..index + 3];
+            if let Ok(value) = u8::from_str_radix(hex, 16) {
+                out.push(value);
+                index += 3;
+                continue;
+            }
+        }
+        out.push(if bytes[index] == b'+' { b' ' } else { bytes[index] });
+        index += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 fn collect_scripts(root: &Path, dir: &Path, models: &mut Vec<Value>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
@@ -1176,6 +1348,8 @@ fn mime_for(path: &Path) -> &'static str {
         "json" => "application/json; charset=utf-8",
         "css" => "text/css; charset=utf-8",
         "glb" => "model/gltf-binary",
+        "gltf" => "model/gltf+json",
+        "txt" | "sculta" => "text/plain; charset=utf-8",
         "wasm" => "application/wasm",
         _ => "application/octet-stream",
     }

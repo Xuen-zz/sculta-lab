@@ -3,59 +3,375 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Sculta 模型查看器</title>
+    <title>Sculta Lab</title>
     <style>
-      html, body { margin: 0; height: 100%; background: #d5dbe3; color: #1c2128; font-family: "Noto Sans CJK SC", "Source Han Sans SC", sans-serif; }
-      #app { display: grid; grid-template-rows: auto minmax(420px, 1fr) auto auto auto; height: 100%; }
-      header, footer, aside, #script-drawer, #timeline { background: #f4f6f8; }
-      header { padding: 6px 12px 6px; border-bottom: 1px solid #c5ccd6; }
-      header h1 { margin: 0; font-size: 18px; font-weight: 600; }
-      #model-title { margin: 2px 0 0; font-size: 14px; font-weight: 600; }
-      header p, #model-meta, #server-version { margin: 2px 0 0; color: #4b5563; font-size: 13px; }
-      #error-banner { display: none; margin-top: 8px; padding: 8px 10px; background: #fde8e6; color: #b42318; border-radius: 6px; font-size: 13px; }
-      #workspace { display: grid; grid-template-columns: 190px minmax(0, 2.2fr) 260px; min-height: 0; }
-      #update-note { display: none; }
+      :root {
+        --bg: #c5ccd4;
+        --panel: #e7ebef;
+        --panel-2: #f4f6f8;
+        --line: #b7c0ca;
+        --text: #1c2128;
+        --muted: #4b5563;
+        --accent: #2f5d8c;
+        --accent-soft: #d9e6f2;
+        --ok: #1f7a46;
+        --warn: #9a6700;
+        --bad: #b42318;
+        --radius: 6px;
+      }
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--text);
+        font-family: "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+      }
+      button, input, select, textarea { font: inherit; color: inherit; }
+      button, .file-btn, select, input[type="search"], input[type="text"] {
+        border: 1px solid var(--line);
+        background: var(--panel-2);
+        border-radius: var(--radius);
+        padding: 4px 8px;
+      }
+      button, .file-btn { cursor: pointer; }
+      button:hover, .file-btn:hover { background: #fff; }
+      button.active, .mode-switch button.active, .side-tabs button.active {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
+      }
+      input[type="range"] {
+        appearance: none;
+        height: 4px;
+        background: #b7c0ca;
+        border-radius: 6px;
+        outline: none;
+      }
+      input[type="range"]::-webkit-slider-thumb {
+        appearance: none;
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: var(--accent);
+        border: 0;
+      }
+      input[type="checkbox"] {
+        appearance: none;
+        width: 28px;
+        height: 16px;
+        border-radius: 8px;
+        background: #b7c0ca;
+        position: relative;
+        vertical-align: middle;
+      }
+      input[type="checkbox"]::after {
+        content: "";
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: #fff;
+      }
+      input[type="checkbox"]:checked { background: var(--accent); }
+      input[type="checkbox"]:checked::after { left: 14px; }
+      #app {
+        display: grid;
+        grid-template-rows: 48px minmax(0, 1fr);
+        height: 100vh;
+        overflow: hidden;
+      }
+      #topbar {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+        align-items: center;
+        gap: 8px;
+        height: 48px;
+        padding: 0 12px;
+        background: var(--panel);
+        border-bottom: 1px solid var(--line);
+      }
+      #top-left, #top-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
+      #top-right { justify-content: flex-end; }
+      #app-name { font-size: 14px; font-weight: 700; white-space: nowrap; }
+      #model-title {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      #size-badge {
+        flex: none;
+        padding: 2px 8px;
+        border-radius: var(--radius);
+        background: var(--accent-soft);
+        color: #1e3a5f;
+        font-size: 12px;
+        white-space: nowrap;
+      }
+      .mode-switch { display: flex; padding: 2px; gap: 2px; background: #d5dbe2; border-radius: var(--radius); }
+      .mode-switch button { border: 0; background: transparent; }
+      #workspace {
+        display: grid;
+        grid-template-columns: 192px minmax(0, 1fr) 220px;
+        min-height: 0;
+        overflow: hidden;
+      }
+      #center {
+        display: grid;
+        grid-template-rows: minmax(0, 1fr) auto auto;
+        min-width: 0;
+        min-height: 0;
+        overflow: hidden;
+      }
+      aside, #script-drawer { background: var(--panel); }
+      aside { overflow: auto; padding: 8px; min-height: 0; }
+      #left { border-right: 1px solid var(--line); }
+      #pick { border-left: 1px solid var(--line); }
+      .side-tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+      .side-tabs button { flex: 1; }
+      #asset-tools { display: grid; gap: 8px; }
+      #asset-tools .row { flex-wrap: wrap; }
+      .row { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+      .file-btn { display: inline-flex; align-items: center; }
+      .file-btn input { display: none; }
+      #asset-search { width: 100%; }
+      #asset-list { display: grid; gap: 8px; }
+      .asset-group h2, #part-pane h2, .card h2 {
+        margin: 0 0 4px;
+        font-size: 12px;
+        color: var(--muted);
+        font-weight: 600;
+      }
+      .asset-item, .tree-row {
+        display: flex;
+        align-items: center;
+        width: 100%;
+        gap: 4px;
+        border: 0;
+        background: transparent;
+        text-align: left;
+        padding: 4px;
+        border-radius: var(--radius);
+      }
+      .asset-item:hover, .tree-row:hover { background: #fff; }
+      .asset-item.active, .tree-row.active { background: #fff4d6; }
+      .asset-item { display: block; }
+      .asset-name, .asset-path { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .asset-name { font-size: 12px; }
+      .asset-path { font-size: 11px; color: var(--muted); }
+      .tree-toggle {
+        width: 18px;
+        height: 18px;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: var(--muted);
+      }
+      .tree-row button.tree-name {
+        flex: 1;
+        border: 0;
+        background: transparent;
+        text-align: left;
+        padding: 0;
+      }
+      #part-tree { font-size: 12px; }
+      .switch-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+      #viewport { position: relative; min-width: 0; min-height: 0; background: #d5dbe3; }
+      #viewport canvas { display: block; width: 100%; height: 100%; }
+      #view-capsule {
+        position: absolute;
+        left: 50%;
+        bottom: 12px;
+        transform: translateX(-50%);
+        display: flex;
+        gap: 4px;
+        padding: 4px;
+        background: rgba(244, 246, 248, 0.94);
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        z-index: 3;
+      }
+      #view-capsule button { border-radius: 999px; padding: 4px 8px; font-size: 12px; white-space: nowrap; }
+      #orbit-hint {
+        position: absolute;
+        left: 8px;
+        bottom: 8px;
+        margin: 0;
+        font-size: 11px;
+        color: rgba(28, 33, 40, 0.55);
+        pointer-events: none;
+        z-index: 2;
+      }
+      #script-drawer {
+        display: none;
+        border-top: 1px solid var(--line);
+        min-height: 0;
+        background: var(--panel-2);
+      }
+      #app.engineering #script-drawer { display: grid; grid-template-rows: 28px minmax(0, 1fr); height: 180px; flex: none; }
+      #app.engineering #script-drawer.collapsed { grid-template-rows: 28px; }
+      #app.engineering #script-drawer.collapsed #script-body { display: none; }
+      #script-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 8px;
+        cursor: pointer;
+        user-select: none;
+      }
+      #script-resize {
+        height: 6px;
+        cursor: ns-resize;
+        background: linear-gradient(var(--line), var(--line)) center / 48px 2px no-repeat;
+      }
+      #script-body { display: grid; grid-template-rows: 6px minmax(0, 1fr); min-height: 0; }
+      #script-wrap {
+        display: grid;
+        grid-template-columns: 42px 1fr;
+        min-height: 0;
+        overflow: hidden;
+        border-top: 1px solid var(--line);
+        background: #fff;
+      }
+      #script-lines, #script {
+        margin: 0;
+        padding: 8px;
+        border: 0;
+        font: 12px/18px ui-monospace, SFMono-Regular, Menlo, monospace;
+        overflow: auto;
+        white-space: pre;
+      }
+      #script-lines { text-align: right; color: #6b7280; background: #eef2f6; overflow: hidden; }
+      #script { resize: none; outline: none; }
+      #script-lines .bad { color: var(--bad); font-weight: 700; }
+      .card {
+        background: var(--panel-2);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 8px;
+        margin-bottom: 8px;
+      }
+      .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+      .card-head h2 { margin: 0; font-size: 13px; color: var(--text); }
+      .badge {
+        padding: 1px 6px;
+        border-radius: 999px;
+        font-size: 11px;
+        background: #e5e7eb;
+        color: var(--muted);
+      }
+      .badge.ok { background: #d9f2e3; color: var(--ok); }
+      .badge.warn { background: #f8ebc8; color: var(--warn); }
+      .badge.bad { background: #fde8e6; color: var(--bad); }
+      .check-row { display: flex; align-items: flex-start; gap: 6px; margin: 4px 0; font-size: 12px; }
+      .dot { width: 8px; height: 8px; margin-top: 4px; border-radius: 50%; background: #9ca3af; flex: none; }
+      .dot.ok { background: #1f7a46; }
+      .dot.warn { background: #d4a017; }
+      .dot.bad { background: #b42318; }
+      .tri-line { font-size: 12px; margin: 4px 0 8px; }
+      .tri-line.ok { color: var(--ok); }
+      .tri-line.warn { color: var(--warn); }
+      .hint {
+        display: inline-flex;
+        width: 14px;
+        height: 14px;
+        align-items: center;
+        justify-content: center;
+        border-radius: 50%;
+        border: 1px solid var(--line);
+        font-size: 10px;
+        color: var(--muted);
+        cursor: help;
+      }
+      #status-summary { font-size: 12px; color: var(--muted); line-height: 1.45; }
+      #app.preview #detail-block, #app.preview #detail-block-2, #app.preview #engineering-only, #app.preview #engineering-only-right { display: none; }
+      #app.engineering #status-summary { display: none; }
+      #node-detail, #selector, #warnings, #export-detail { font-size: 12px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+      label.param { display: grid; grid-template-columns: 64px 1fr 40px; gap: 4px; align-items: center; margin: 4px 0; font-size: 12px; }
+      .param-group { margin: 8px 0 4px; font-size: 12px; font-weight: 600; }
+      #prompt { width: 100%; height: 48px; }
+      #timeline { display: none; }
+      #app.engineering #timeline { display: block; max-height: 92px; overflow: auto; padding: 8px; border-top: 1px solid var(--line); background: var(--panel); }
+      #timeline img { width: 96px; height: 64px; object-fit: contain; background: #d5dbe3; border: 1px solid var(--line); }
+      #timeline .views { display: flex; gap: 8px; }
+      #drop-overlay {
+        display: none;
+        position: fixed;
+        inset: 12px;
+        z-index: 40;
+        border: 2px dashed #2f5d8c;
+        border-radius: var(--radius);
+        background: rgba(217, 230, 242, 0.82);
+        align-items: center;
+        justify-content: center;
+        font-size: 22px;
+        font-weight: 600;
+        color: #1e3a5f;
+        pointer-events: none;
+      }
+      body.dragging #drop-overlay { display: flex; }
+      #toast {
+        display: none;
+        position: fixed;
+        right: 12px;
+        bottom: 12px;
+        z-index: 30;
+        max-width: 360px;
+        padding: 8px 12px;
+        background: #1f2937;
+        color: #fff;
+        border-radius: var(--radius);
+        font-size: 12px;
+      }
+      #toast button { margin-left: 8px; }
+      #update-modal {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 35;
+        background: rgba(28, 33, 40, 0.35);
+        align-items: center;
+        justify-content: center;
+      }
+      #update-modal.open { display: flex; }
+      #update-card {
+        width: min(460px, calc(100vw - 32px));
+        background: var(--panel-2);
+        border-radius: var(--radius);
+        padding: 12px;
+        box-shadow: 0 8px 24px rgba(0,0,0,0.18);
+      }
+      #update-detail { font-size: 12px; color: var(--muted); white-space: pre-wrap; }
+      #error-banner {
+        display: none;
+        position: absolute;
+        left: 8px;
+        right: 8px;
+        top: 8px;
+        z-index: 4;
+        padding: 8px;
+        background: #fde8e6;
+        color: var(--bad);
+        border-radius: var(--radius);
+        font-size: 12px;
+      }
+      #viewport-exit { display: none; position: fixed; top: 12px; left: 12px; z-index: 20; }
+      body:has(#app.viewport-fill) #viewport-exit { display: inline-block; }
       #app.viewport-fill { grid-template-rows: 1fr; }
-      #app.viewport-fill header,
+      #app.viewport-fill #topbar,
       #app.viewport-fill aside,
       #app.viewport-fill #script-drawer,
-      #app.viewport-fill #timeline,
-      #app.viewport-fill footer { display: none; }
+      #app.viewport-fill #timeline { display: none; }
       #app.viewport-fill #workspace { grid-template-columns: 1fr; }
-      #viewport { position: relative; }
-      #viewport-exit { display: none; position: fixed; top: 48px; left: 16px; z-index: 20; background: #fff; border: 1px solid #334155; }
-      body:has(#app.viewport-fill) #viewport-exit { display: inline-block; }
-      aside { overflow: auto; padding: 12px; border-right: 1px solid #c5ccd6; }
-      #pick { border-right: 0; border-left: 1px solid #c5ccd6; }
-      aside h2, #script-drawer h2, #timeline h2 { margin: 12px 0 8px; font-size: 14px; }
-      aside h2:first-child, #script-drawer h2 { margin-top: 0; }
-      .row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-      button, select { border: 1px solid #c5ccd6; background: #fff; border-radius: 6px; padding: 4px 8px; cursor: pointer; }
-      #model-list { width: 100%; margin-bottom: 8px; }
-      label.param { display: grid; grid-template-columns: 88px 1fr 64px; gap: 6px; align-items: center; margin: 6px 0; font-size: 12px; }
-      .param-group { margin: 8px 0 4px; font-size: 12px; font-weight: 600; color: #334155; }
-      #part-tree { font-size: 12px; }
-      #part-tree button.tree-item { display: block; width: 100%; text-align: left; margin: 2px 0; }
-      #part-tree button.tree-item.active { background: #fff4d6; border-color: #e0b15a; }
-      #viewport { min-width: 0; min-height: 0; }
-      #viewport canvas { display: block; width: 100%; height: 100%; position: relative; z-index: 0; }
-      #selector, #export-check, #node-detail { font: 12px/1.45 ui-monospace, monospace; word-break: break-all; }
-      #export-check { white-space: pre-wrap; }
-      footer { padding: 8px 16px; border-top: 1px solid #c5ccd6; font-size: 13px; color: #334155; }
-      #script-drawer { border-top: 1px solid #c5ccd6; padding: 8px 16px 10px; }
-      #script-wrap { display: grid; grid-template-columns: 42px 1fr; border: 1px solid #c5ccd6; background: #fff; }
-      #script-lines { margin: 0; padding: 6px 4px; text-align: right; color: #6b7280; font: 12px/1.4 ui-monospace, monospace; background: #eef2f6; overflow: hidden; }
-      textarea { width: 100%; box-sizing: border-box; font: 12px/1.4 ui-monospace, monospace; }
-      #script { height: 64px; border: 0; resize: vertical; padding: 6px; }
-      #script-lines .bad { color: #b42318; font-weight: 700; }
-      #timeline { border-top: 1px solid #c5ccd6; padding: 6px 16px 8px; max-height: 84px; overflow: auto; }
-      #timeline .views { display: flex; gap: 8px; margin-top: 6px; }
-      #timeline figure { margin: 0; }
-      #timeline img { width: 120px; height: 80px; object-fit: contain; background: #d5dbe3; border: 1px solid #c5ccd6; }
-      #timeline figcaption, #check-note, #update-note, #anim-note, #pivot-note { font-size: 12px; color: #4b5563; }
-      #prompt { width: 100%; height: 48px; box-sizing: border-box; }
-      #anim-panel label.timeline { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; font-size: 12px; }
-      #anim-clip, #glb-file, #script-file, #anim-time { width: 100%; margin-bottom: 8px; }
+      #app.viewport-fill #center { grid-template-rows: 1fr; }
+      #anim-panel label.timeline { display: grid; grid-template-columns: 1fr auto; gap: 4px; font-size: 12px; }
+      #pose-row { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: center; margin-top: 8px; font-size: 12px; }
     </style>
     <script type="importmap">
       { "imports": { "three": "/vendor/three/build/three.module.js" } }
@@ -63,100 +379,164 @@
   </head>
   <body>
     <button id="viewport-exit" type="button">返回布局</button>
-    <div id="app">
-      <header>
-        <h1>Sculta 模型查看器</h1>
-        <p id="server-version">正在读取本地服务版本…</p>
-        <p id="model-title">尚未载入模型</p>
-        <p id="model-meta">选择脚本或 GLB 后打开。左键环绕，滚轮缩放，右键平移，单击拾取面。</p>
-        <div class="row">
-          <select id="model-list"></select>
-          <button id="open-model" type="button">打开所选模型</button>
+    <div id="drop-overlay">松手加载模型或脚本</div>
+    <div id="app" class="preview">
+      <header id="topbar">
+        <div id="top-left">
+          <strong id="app-name">Sculta Lab</strong>
+          <span id="model-title">尚未载入模型</span>
+          <span id="size-badge">单位 — · 尺寸 —</span>
+        </div>
+        <div class="mode-switch">
+          <button id="mode-preview" class="active" type="button">预览模式</button>
+          <button id="mode-engineering" type="button">工程模式</button>
+        </div>
+        <div id="top-right">
           <button id="recompute" type="button">重新计算</button>
-          <button id="update-app" type="button">更新</button>
+          <button id="export-glb" type="button">导出 GLB</button>
+          <button id="check-update" type="button">检查更新</button>
         </div>
-        <div class="row">
-          <button data-view="front" type="button">前视</button>
-          <button data-view="right" type="button">右视</button>
-          <button data-view="top" type="button">顶视</button>
-          <button data-view="iso" type="button">ISO</button>
-          <button id="fit" type="button">适配窗口</button>
-          <button id="fill-viewport" type="button">铺满窗口</button>
-          <label>姿态 <input id="pose-angle" type="range" min="-180" max="180" step="1" value="0" /></label>
-          <button id="restore-pose" type="button">恢复默认姿态</button>
-          <button data-mode="solid" type="button">实体</button>
-          <button data-mode="wire" type="button">线框</button>
-          <button data-mode="normals" type="button">法线</button>
-        </div>
-        <p id="update-note">更新会拉取 https://github.com/Xuen-zz/sculta-lab ，刷新查看器页面和仓库模型，并保留你自己的模型。</p>
-        <div id="error-banner"></div>
       </header>
       <div id="workspace">
-        <aside>
-          <h2>打开</h2>
-          <input id="script-file" type="file" accept=".sculta,text/plain" />
-          <input id="glb-file" type="file" accept=".glb,model/gltf-binary" />
-          <h2>零件树</h2>
-          <div class="row">
-            <button id="hide-others" type="button">只看此件</button>
-            <button id="show-all" type="button">显示全部</button>
+        <aside id="left">
+          <div class="side-tabs">
+            <button id="tab-assets" class="active" type="button">资产</button>
+            <button id="tab-parts" type="button">零件</button>
           </div>
-          <div id="part-tree">尚未载入模型</div>
-          <p id="pivot-note">局部轴使用 glTF 节点的世界位置和朝向。面板里的坐标是场景坐标，Z 向上，前方 -Y。</p>
-          <h2>参数</h2>
-          <div id="params"></div>
-          <h2>动画</h2>
-          <div id="anim-panel">
-            <select id="anim-clip"></select>
-            <div class="row"><button id="anim-play" type="button">播放</button></div>
-            <label class="timeline">
-              <input id="anim-time" type="range" min="0" max="1" step="0.001" value="0" />
-              <span id="anim-time-label">0.00 / 0.00 s</span>
-            </label>
-            <p id="anim-note">当前模型没有动画剪辑</p>
+          <div id="asset-pane">
+            <div id="asset-tools">
+              <div class="row">
+                <label class="file-btn">打开文件<input id="open-file" type="file" accept=".sculta,.glb,.gltf,model/gltf-binary,model/gltf+json,text/plain" /></label>
+                <label class="file-btn">打开文件夹<input id="open-folder" type="file" webkitdirectory multiple /></label>
+                <button id="refresh-assets" type="button">刷新</button>
+              </div>
+              <input id="asset-search" type="search" placeholder="搜索资产" />
+              <label class="switch-line">自动刷新新输出 <input id="auto-refresh" type="checkbox" checked /></label>
+            </div>
+            <div id="asset-list">正在读取资产…</div>
           </div>
-          <h2>自检</h2>
-          <textarea id="prompt" spellcheck="false" placeholder="提示词"></textarea>
-          <div class="row"><button id="self-check" type="button">运行自检</button></div>
-          <p id="check-note">尚未自检</p>
+          <div id="part-pane" hidden>
+            <div class="row">
+              <button id="hide-others" type="button">只看此件</button>
+              <button id="show-all" type="button">显示全部</button>
+            </div>
+            <div id="part-tree">尚未载入模型</div>
+            <h2>参数</h2>
+            <div id="params"></div>
+            <h2>动画</h2>
+            <div id="anim-panel">
+              <select id="anim-clip"></select>
+              <div class="row"><button id="anim-play" type="button">播放</button></div>
+              <label class="timeline">
+                <input id="anim-time" type="range" min="0" max="1" step="0.001" value="0" />
+                <span id="anim-time-label">0.00 / 0.00 s</span>
+              </label>
+              <p id="anim-note">当前模型没有动画剪辑</p>
+            </div>
+            <div id="engineering-only">
+              <h2>自检</h2>
+              <textarea id="prompt" spellcheck="false" placeholder="提示词"></textarea>
+              <div class="row"><button id="self-check" type="button">运行自检</button></div>
+              <p id="check-note">尚未自检</p>
+            </div>
+          </div>
         </aside>
-        <div id="viewport"></div>
+        <div id="center">
+          <div id="viewport">
+            <div id="error-banner"></div>
+            <p id="orbit-hint">左键环绕，滚轮缩放，右键平移</p>
+            <div id="view-capsule">
+              <button data-view="front" type="button">前视</button>
+              <button data-view="right" type="button">右视</button>
+              <button data-view="top" type="button">顶视</button>
+              <button data-view="iso" type="button">ISO</button>
+              <button id="fit" type="button">适配</button>
+              <button id="fill-viewport" type="button">铺满</button>
+              <button data-mode="solid" type="button">实体</button>
+              <button data-mode="wire" type="button">线框</button>
+              <button data-mode="normals" type="button">法线</button>
+            </div>
+          </div>
+          <section id="script-drawer">
+            <div id="script-head">
+              <strong>脚本</strong>
+              <span id="script-state">展开</span>
+              <button id="run-script" type="button">运行</button>
+            </div>
+            <div id="script-body">
+              <div id="script-resize" title="拖动调整高度"></div>
+              <div id="script-wrap">
+                <pre id="script-lines">1</pre>
+                <textarea id="script" spellcheck="false"></textarea>
+              </div>
+            </div>
+          </section>
+          <section id="timeline">
+            <div class="row">
+              <label>轮次 <input id="round-slider" type="range" min="1" max="1" value="1" /></label>
+              <span id="round-label">尚无快照</span>
+              <label><input id="compare-rounds" type="checkbox" /> 对比上一轮</label>
+              <button id="restore-round" type="button">恢复此轮</button>
+            </div>
+            <div id="round-note"></div>
+            <div class="views" id="round-views"></div>
+            <div class="views" id="compare-views"></div>
+          </section>
+        </div>
         <aside id="pick">
-          <h2>导出检查</h2>
-          <div id="export-check">尚未读取 GLB</div>
-          <h2>选中零件</h2>
-          <div id="node-detail">尚未选择零件</div>
-          <p id="pose-note">选中节点后显示局部轴和枢轴。滑条只临时转动该节点。</p>
-          <h2>面拾取</h2>
-          <p>单击视口中的面。</p>
-          <div id="selector">尚未选择</div>
-          <p id="pick-meta"></p>
-          <button id="copy-selector" type="button">复制选择器</button>
-          <h2>连通性</h2>
-          <div id="warnings">尚未检查</div>
+          <p id="status-summary">尚未载入模型</p>
+          <section class="card">
+            <div class="card-head">
+              <h2>导出检查</h2>
+              <span id="export-badge" class="badge">未检查</span>
+            </div>
+            <div id="tri-line" class="tri-line">三角面 —</div>
+            <div id="export-checks"></div>
+            <div id="detail-block">
+              <div id="export-detail"></div>
+            </div>
+          </section>
+          <section class="card">
+            <div class="card-head">
+              <h2>选中零件</h2>
+              <span id="part-badge" class="badge">未选择</span>
+            </div>
+            <div id="node-detail">尚未选择零件</div>
+            <div id="pose-row">
+              <span>姿态</span>
+              <input id="pose-angle" type="range" min="-180" max="180" step="1" value="0" />
+            </div>
+            <div class="row"><button id="restore-pose" type="button">恢复默认姿态</button></div>
+            <p id="pose-note">选中节点后显示局部轴和枢轴。</p>
+          </section>
+          <div id="detail-block-2">
+            <section class="card" id="engineering-only-right">
+              <div class="card-head"><h2>面拾取</h2></div>
+              <div id="selector">尚未选择</div>
+              <p id="pick-meta"></p>
+              <button id="copy-selector" type="button">复制选择器</button>
+              <div class="card-head" style="margin-top:8px"><h2>连通性</h2></div>
+              <div id="warnings">尚未检查</div>
+            </section>
+          </div>
         </aside>
       </div>
-      <section id="script-drawer">
-        <h2>脚本</h2>
-        <div id="script-wrap">
-          <pre id="script-lines">1</pre>
-          <textarea id="script" spellcheck="false"></textarea>
-        </div>
-      </section>
-      <section id="timeline">
-        <h2>快照时间线</h2>
-        <div class="row">
-          <label>轮次 <input id="round-slider" type="range" min="1" max="1" value="1" /></label>
-          <span id="round-label">尚无快照</span>
-          <label><input id="compare-rounds" type="checkbox" /> 对比上一轮</label>
-          <button id="restore-round" type="button">恢复此轮</button>
-        </div>
-        <div id="round-note"></div>
-        <div class="views" id="round-views"></div>
-        <div class="views" id="compare-views"></div>
-      </section>
-      <footer id="status">请选择要打开的模型</footer>
     </div>
+    <div id="toast"><span id="toast-text"></span><button id="toast-close" type="button">关闭</button></div>
+    <div id="update-modal">
+      <div id="update-card">
+        <div class="card-head">
+          <h2>检查更新</h2>
+          <button id="update-close" type="button">关闭</button>
+        </div>
+        <p id="server-version">正在读取本地服务版本…</p>
+        <p id="update-detail">更新会拉取 GitHub 上的最新发布标签，刷新查看器页面和仓库模型，并保留你自己的模型。</p>
+        <div class="row">
+          <button id="update-app" type="button">更新</button>
+        </div>
+      </div>
+    </div>
+    <p id="status" hidden></p>
     <script type="module" src="/app.js"></script>
   </body>
 </html>

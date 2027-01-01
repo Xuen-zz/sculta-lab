@@ -29,7 +29,7 @@ Then open the app again.
 ## What the app does
 
 - Starts the local viewer server and shows the Three.js viewer in the app window. The default address is `http://127.0.0.1:8765/`. If that port is an older viewer that does not match this app's version, commit, and working directory, the app starts this viewer on a free port. The page shows the connected version.
-- Opens a model you choose: a script under `models/`, a `.sculta` file, or a `.glb` file.
+- Opens a model you choose: drag in a `.sculta` or `.glb`, use Open File for `.sculta`, `.glb`, or `.gltf`, or click an item under `models/` or `logs/runs/`. Preview mode is the default. Engineering mode shows the script and detailed checks.
 - **Update** pulls `https://github.com/Xuen-zz/sculta-lab` at the latest `v*` release tag. It replaces the viewer page and the model scripts that came from that tag. It keeps model folders you added yourself. It does not replace the compiled viewer, `game-sculta`, Sculta engine, or `sculta.wasm`; install a newer app package for those.
 
 On first launch the app copies its files to `~/Library/Application Support/Sculta Lab/lab`. A later app package refresh keeps user model folders that are not part of the new package.

@@ -18,14 +18,15 @@ cargo run -p sculta-viewer --release
 
 服务会调用 `vendor/sculta/target/release/sculta` 做 inspect、面映射和智能体四视图。也可以用环境变量 `SCULTA` 指向该二进制。浏览器从 `/sculta.wasm` 加载 `vendor/sculta/target/wasm32-unknown-unknown/wasm-release/sculta_wasm.wasm`。
 
-打开 http://127.0.0.1:8765/ 。启动时不自动载入演示模型，由用户选择 `models/` 里的脚本、本地 `.sculta` 或 `.glb`。左键拖拽环绕，滚轮缩放，右键拖拽平移。可用环境变量 `SCULTA_VIEWER_ADDR` 改监听地址，默认 `127.0.0.1:8765`。
+打开 http://127.0.0.1:8765/ 。启动时不自动载入演示模型。把 `.sculta` 或 `.glb` 拖进窗口，或用“打开文件”选择 `.sculta`、`.glb`、`.gltf`。左侧资产列表按 `models/` 和 `logs/runs/` 分组，最新的运行记录在前，点击即载入。预览模式是默认界面；工程模式显示脚本和详细检查。左键拖拽环绕，滚轮缩放，右键拖拽平移。可用环境变量 `SCULTA_VIEWER_ADDR` 改监听地址，默认 `127.0.0.1:8765`。
 
 Phase 2：左侧滑条对应脚本顶部的数值变量。拖动后 50ms 防抖，再由服务重新计算，页面再用浏览器里的 WASM 导出场景。单击视口中的面会高亮，右侧显示选择器，例如 `top_plate.top`，并可复制。
 
 ## 操作
 
 - 左侧编辑 `.sculta` 脚本，Ctrl+S 重新计算
-- 从列表打开 `models/` 中的脚本，或选择本地 `.sculta` / `.glb`
+- 从资产列表打开 `models/` 或 `logs/runs/` 中的模型，或拖入、选择本地 `.sculta` / `.glb` / `.gltf`
+- 预览模式隐藏脚本；工程模式显示脚本。脚本可用标题或 Cmd+J 收起，拖动上沿调整高度，运行或 Cmd+S 重新计算
 - 参数注释 `# param label="宽度" unit=mm min=80 max=200 step=1 group="外形"` 会生成分组滑条
 - 零件树可选中、高亮、显示局部轴，并暂时隐藏其他零件
 - 重新计算失败时保留上一次通过的模型，并跳到引擎给出的行
