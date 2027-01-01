@@ -6,9 +6,9 @@ The original packaging request asked for a filled-in template. That template fil
 
 ## Engine frame
 
-The committed submodule pointer is the upstream pin `36d0cfe89252ebdfd3bd8918f3783af2e897d275`. This lab checkout builds the local engine branch `local/bevel-pro-stress` at `cf1f5f27bb6e70d99ae9093251c5fd548e992177`. That local commit is recorded in `vendor/SCULTA_PIN.md` and has not been pushed to `wrong-nebula/sculta`.
+The committed submodule is `https://github.com/Xuen-zz/sculta-game` at `ab5eb1307d31c3d6b7111d0befa8cb1dc907c1b5` on branch `game-engine-v0.2`. That tip contains engine commit `cf1f5f27bb6e70d99ae9093251c5fd548e992177` and the README note. The pin is recorded in `vendor/SCULTA_PIN.md`.
 
-Verified against the local engine branch built from that pin:
+Verified against that engine checkout:
 
 | Item | Sculta 0.6.0 |
 | --- | --- |
@@ -30,8 +30,7 @@ Build the pinned engine and this wrapper from the repository root:
 
 ```bash
 git submodule update --init --recursive
-# Keep the local engine branch checked out. Do not push it to wrong-nebula/sculta.
-git -C vendor/sculta rev-parse HEAD   # cf1f5f27bb6e70d99ae9093251c5fd548e992177 on this checkout
+git -C vendor/sculta rev-parse HEAD   # ab5eb1307d31c3d6b7111d0befa8cb1dc907c1b5
 (cd vendor/sculta && cargo build --release --locked)
 cargo build --release
 ```
