@@ -1,0 +1,216 @@
+use serde_json::Value;
+use std::env;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+#[derive(Clone, Debug)]
+pub struct EvalOk {
+    pub glb: Vec<u8>,
+    pub engine_ms: f64,
+    pub triangles: u64,
+    pub vertices: u64,
+    pub inspect_text: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct EvalErr {
+    pub engine_ms: f64,
+    pub message: String,
+}
+
+pub fn repo_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("viewer crate lives in the repo")
+        .to_path_buf()
+}
+
+pub fn find_sculta() -> Result<PathBuf, String> {
+    if let Ok(path) = env::var("SCULTA") {
+        let path = PathBuf::from(path);
+        if path.is_file() {
+            return Ok(path);
+        }
+        return Err(format!("SCULTA 指向的文件不存在：{}", path.display()));
+    }
+
+    let candidate = repo_root().join("vendor/sculta/target/release/sculta");
+    if candidate.is_file() {
+        Ok(candidate)
+    } else {
+        Err(format!(
+            "找不到 Sculta 可执行文件：{}。请先按 AGENTS.md 编译。",
+            candidate.display()
+        ))
+    }
+}
+
+pub fn load_script(relative: &str) -> Result<String, String> {
+    let path = repo_root().join(relative);
+    fs::read_to_string(&path).map_err(|err| format!("无法读取 {}：{err}", path.display()))
+}
+
+pub fn evaluate(script: &str) -> Result<EvalOk, EvalErr> {
+    let sculta = find_sculta().map_err(|message| EvalErr {
+        engine_ms: 0.0,
+        message,
+    })?;
+    let work = temp_dir();
+    fs::create_dir_all(&work).map_err(|err| EvalErr {
+        engine_ms: 0.0,
+        message: format!("无法创建临时目录：{err}"),
+    })?;
+    let glb_path = work.join("scene.glb");
+
+    let eval = run_sculta(
+        &sculta,
+        &[
+            "eval",
+            "--strict",
+            "--scene",
+            "--json",
+            "--out",
+            glb_path.to_str().unwrap(),
+            "-",
+        ],
+        Some(script),
+    )
+    .map_err(|message| EvalErr {
+        engine_ms: 0.0,
+        message,
+    })?;
+
+    let eval_json = parse_json(&eval.stdout);
+    let engine_ms = eval_json
+        .as_ref()
+        .and_then(|value| value.get("elapsed_ms"))
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
+    let eval_text = eval_json
+        .as_ref()
+        .and_then(|value| value.get("text"))
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .unwrap_or_else(|| join_output(&eval.stdout, &eval.stderr));
+
+    if eval.status != 0 || !glb_path.is_file() {
+        let _ = fs::remove_dir_all(&work);
+        return Err(EvalErr {
+            engine_ms,
+            message: if eval_text.trim().is_empty() {
+                join_output(&eval.stdout, &eval.stderr)
+            } else {
+                eval_text
+            },
+        });
+    }
+
+    let inspect = run_sculta(
+        &sculta,
+        &["inspect", "--json", glb_path.to_str().unwrap()],
+        None,
+    )
+    .map_err(|message| EvalErr {
+        engine_ms,
+        message,
+    })?;
+    let inspect_json = parse_json(&inspect.stdout);
+    let inspect_text = inspect_json
+        .as_ref()
+        .and_then(|value| value.get("text"))
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .unwrap_or_else(|| join_output(&inspect.stdout, &inspect.stderr));
+    let invariants = inspect_json
+        .as_ref()
+        .and_then(|value| value.get("invariants"));
+    let triangles = invariants
+        .and_then(|value| value.get("tris"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let vertices = invariants
+        .and_then(|value| value.get("verts"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+
+    let glb = fs::read(&glb_path).map_err(|err| EvalErr {
+        engine_ms,
+        message: format!("无法读取导出的 GLB：{err}\n{inspect_text}"),
+    })?;
+    let _ = fs::remove_dir_all(&work);
+
+    if inspect.status != 0 {
+        return Err(EvalErr {
+            engine_ms,
+            message: inspect_text,
+        });
+    }
+
+    Ok(EvalOk {
+        glb,
+        engine_ms,
+        triangles,
+        vertices,
+        inspect_text,
+    })
+}
+
+struct ProcOut {
+    status: i32,
+    stdout: String,
+    stderr: String,
+}
+
+fn run_sculta(bin: &Path, args: &[&str], stdin: Option<&str>) -> Result<ProcOut, String> {
+    let mut child = Command::new(bin)
+        .args(args)
+        .stdin(if stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|err| format!("无法启动 {}：{err}", bin.display()))?;
+
+    if let Some(script) = stdin {
+        if let Some(mut pipe) = child.stdin.take() {
+            pipe.write_all(script.as_bytes())
+                .map_err(|err| format!("无法写入脚本：{err}"))?;
+        }
+    }
+
+    let output = child
+        .wait_with_output()
+        .map_err(|err| format!("等待 Sculta 失败：{err}"))?;
+    Ok(ProcOut {
+        status: output.status.code().unwrap_or(1),
+        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+    })
+}
+
+fn parse_json(text: &str) -> Option<Value> {
+    serde_json::from_str(text.trim()).ok()
+}
+
+fn join_output(stdout: &str, stderr: &str) -> String {
+    match (stdout.trim().is_empty(), stderr.trim().is_empty()) {
+        (true, true) => String::new(),
+        (false, true) => stdout.trim().to_string(),
+        (true, false) => stderr.trim().to_string(),
+        (false, false) => format!("{}\n{}", stdout.trim(), stderr.trim()),
+    }
+}
+
+fn temp_dir() -> PathBuf {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    env::temp_dir().join(format!("sculta-viewer-{nanos}"))
+}

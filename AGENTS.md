@@ -2,6 +2,10 @@
 
 本仓库用来测试 Sculta：一个面向智能体的纯 Rust 三维建模引擎，定位接近无界面的 Blender 核心。用户之后可能会让智能体在这里用 Sculta 建模。先按本文把引擎编译并跑通，再开始建模。完整语言和命令表以钉住的上游文档为准，不要把本文当成命令手册。
 
+## 只用 Rust 开发
+
+本仓库只用 Rust 开发。查看器、本地桥接和编辑器必须是 Rust 实现。不要加入 JavaScript、TypeScript 或其他前端技术栈。Phase 1 查看器工作保持在 Rust 中。路线图见 [`ROADMAP.md`](ROADMAP.md)。
+
 ## 上游只读
 
 - 本仓库：`https://github.com/Xuen-zz/sculta-lab`
@@ -106,5 +110,6 @@ Sculta 没有单独的可编辑场景工程文件。场景由 `.sculta` 文本�
 ## 不要做的事
 
 - 不要修改、提交或推送 `vendor/sculta` 里的上游代码。需要更新引擎版本时，只改子模块指针和 `vendor/SCULTA_PIN.md`，并重新编译确认。
+- 不要为本仓库添加 JavaScript、TypeScript、npm 前端或其他非 Rust 查看器/编辑器。
 - 不要把生成网格当成唯一源。脚本丢了就无法可靠改尺寸、改孔位或回放历史。
 - 不要把上游 README、语言规范和基准报告整段复制进本仓库。需要细节时直接读 `vendor/sculta` 里的文档。

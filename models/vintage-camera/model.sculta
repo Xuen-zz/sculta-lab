@@ -1,0 +1,245 @@
+# Vintage mechanical rangefinder. Dimensions in millimetres. Z-up, lens faces -Y.
+units("mm")
+
+w = 136.0
+d = 34.0
+h = 74.0
+lens_x = 8.0
+lens_z = 32.5
+front = -d / 2
+
+# --- body: black leather wrap between brushed silver plates ---
+_plan = fillet2d([
+  (-w / 2, -d / 2, 8.0),
+  ( w / 2, -d / 2, 8.0),
+  ( w / 2,  d / 2, 8.0),
+  (-w / 2,  d / 2, 8.0)
+], segs=8)
+
+base_plate = extrude2d(_plan, 0.0, 7.4)
+  | mat("brushed_silver", color=(0.76, 0.78, 0.80), metallic=0.94, roughness=0.30)
+  | group("camera/body")
+  | intent("seated")
+
+leather = extrude2d(_plan, 7.0, h - 13.0)
+  | mat("black_leather", color=(0.07, 0.065, 0.06), metallic=0.03, roughness=0.84)
+  | group("camera/body")
+  | intent("seated")
+
+# Proud leather grip on the right-front corner.
+_grip_plan = fillet2d([
+  (36.0, front - 2.4, 3.5),
+  (w / 2 - 2.5, front - 2.4, 3.5),
+  (w / 2 - 2.5, front + 8.0, 2.5),
+  (36.0, front + 8.0, 2.5)
+], segs=5)
+grip = extrude2d(_grip_plan, 11.0, h - 17.0)
+  | mat("grip_leather", color=(0.045, 0.040, 0.038), metallic=0.02, roughness=0.92)
+  | group("camera/body")
+  | intent("seated")
+
+top_plate = extrude2d(_plan, h - 13.4, h)
+  | mat("brushed_silver", color=(0.78, 0.80, 0.82), metallic=0.94, roughness=0.28)
+  | group("camera/body")
+  | intent("seated")
+
+# --- lens ---
+lens_mount = revolve([
+  (16.0, 0.0),
+  (22.5, 0.0),
+  (22.5, 4.0),
+  (16.0, 4.0),
+  (16.0, 0.0)
+], segs=40)
+  | rot(90, 0, 0)
+  | move(lens_x, front + 2.4, lens_z)
+  | mat("black_anodized", color=(0.09, 0.09, 0.10), metallic=0.80, roughness=0.34)
+  | group("camera/lens")
+  | intent("seated")
+
+lens_barrel = revolve([
+  (14.8, 0.0),
+  (21.6, 0.0),
+  (21.6, 6.0),
+  (23.0, 6.0),
+  (23.0, 8.4),
+  (21.4, 8.4),
+  (21.4, 16.0),
+  (23.2, 16.0),
+  (23.2, 19.2),
+  (21.6, 19.2),
+  (21.6, 27.0),
+  (20.2, 27.0),
+  (20.2, 30.4),
+  (18.4, 31.4),
+  (15.4, 31.4),
+  (15.4, 28.8),
+  (14.8, 28.8)
+], segs=48)
+  | rot(90, 0, 0)
+  | move(lens_x, front + 1.0, lens_z)
+  | mat("black_anodized", color=(0.08, 0.08, 0.09), metallic=0.78, roughness=0.36)
+  | group("camera/lens")
+  | intent("seated")
+
+# Closed ring profiles so the focus and aperture bands stay hollow.
+focus_ring = revolve([
+  (21.6, 0.0),
+  (23.8, 0.0),
+  (23.8, 6.6),
+  (21.6, 6.6),
+  (21.6, 0.0)
+], segs=48)
+  | rot(90, 0, 0)
+  | move(lens_x, front - 14.8, lens_z)
+  | mat("satin_chrome", color=(0.70, 0.72, 0.74), metallic=0.90, roughness=0.34)
+  | group("camera/lens")
+  | intent("seated")
+
+aperture_ring = revolve([
+  (20.4, 0.0),
+  (22.4, 0.0),
+  (22.4, 3.8),
+  (20.4, 3.8),
+  (20.4, 0.0)
+], segs=48)
+  | rot(90, 0, 0)
+  | move(lens_x, front - 25.6, lens_z)
+  | mat("satin_chrome", color=(0.68, 0.70, 0.72), metallic=0.90, roughness=0.32)
+  | group("camera/lens")
+  | intent("seated")
+
+glass_retainer = revolve([
+  (14.6, 0.0),
+  (17.6, 0.0),
+  (17.6, 1.6),
+  (14.6, 1.6),
+  (14.6, 0.0)
+], segs=40)
+  | rot(90, 0, 0)
+  | move(lens_x, front - 30.0, lens_z)
+  | mat("satin_chrome", color=(0.74, 0.75, 0.76), metallic=0.92, roughness=0.22)
+  | group("camera/lens")
+  | intent("seated")
+
+# Front element. GLB keeps transmission; the preview only tints and highlights it.
+lens_glass = sphere(14.8, segs=36, rings=18)
+  | scale(1.0, 0.20, 1.0)
+  | move(lens_x, front - 29.6, lens_z)
+  | mat("coated_glass", color=(0.40, 0.56, 0.72, 0.50), metallic=0.05, roughness=0.04, alpha=0.50, transmission=0.84)
+  | group("camera/lens")
+  | intent("reveal")
+
+lens_glass_inner = sphere(9.2, segs=28, rings=14)
+  | scale(1.0, 0.14, 1.0)
+  | move(lens_x, front - 25.4, lens_z)
+  | mat("inner_glass", color=(0.58, 0.70, 0.80, 0.38), metallic=0.02, roughness=0.03, alpha=0.38, transmission=0.72)
+  | group("camera/lens")
+  | intent("reveal")
+
+# --- top dials and controls ---
+shutter_dial = cyl(10.4, 4.8, segs=40, z0=h - 0.3)
+  | move(47.0, 0.5, 0)
+  | mat("brushed_silver", color=(0.80, 0.82, 0.84), metallic=0.95, roughness=0.26)
+  | group("camera/controls")
+  | intent("seated")
+
+shutter_cap = cyl(6.8, 1.5, segs=32, z0=h + 4.3)
+  | move(47.0, 0.5, 0)
+  | mat("satin_chrome", color=(0.86, 0.87, 0.88), metallic=0.96, roughness=0.18)
+  | group("camera/controls")
+  | intent("seated")
+
+shutter_button = cyl(2.8, 2.2, segs=24, z0=h + 5.6)
+  | move(47.0, 0.5, 0)
+  | mat("satin_chrome", color=(0.88, 0.89, 0.90), metallic=0.97, roughness=0.16)
+  | group("camera/controls")
+  | intent("seated")
+
+_shutter_tick = box(0.7, 1.5, 3.6)
+shutter_ticks = inst(
+  _shutter_tick,
+  at=[(47.0 + 10.55 * cos(2 * pi * i / 24), 0.5 + 10.55 * sin(2 * pi * i / 24), h + 2.1) for i in range(24)],
+  rot=[(0, 0, 360 * i / 24) for i in range(24)],
+  group="camera/controls",
+  name="shutter_tick"
+)
+
+film_dial = cyl(8.6, 4.0, segs=36, z0=h - 0.2)
+  | move(24.5, 1.5, 0)
+  | mat("brushed_silver", color=(0.77, 0.79, 0.81), metallic=0.94, roughness=0.30)
+  | group("camera/controls")
+  | intent("seated")
+
+film_hub = cyl(3.8, 1.4, segs=24, z0=h + 3.6)
+  | move(24.5, 1.5, 0)
+  | mat("satin_chrome", color=(0.84, 0.85, 0.86), metallic=0.95, roughness=0.20)
+  | group("camera/controls")
+  | intent("seated")
+
+rewind_knob = cyl(7.6, 6.0, segs=32, z0=h - 0.2)
+  | move(-48.0, 0.4, 0)
+  | mat("brushed_silver", color=(0.78, 0.80, 0.82), metallic=0.94, roughness=0.27)
+  | group("camera/controls")
+  | intent("seated")
+
+rewind_cap = cyl(4.8, 1.6, segs=24, z0=h + 5.6)
+  | move(-48.0, 0.4, 0)
+  | mat("satin_chrome", color=(0.86, 0.87, 0.88), metallic=0.96, roughness=0.18)
+  | group("camera/controls")
+  | intent("seated")
+
+_rewind_tick = box(0.6, 1.3, 4.4)
+rewind_ticks = inst(
+  _rewind_tick,
+  at=[(-48.0 + 7.7 * cos(2 * pi * i / 20), 0.4 + 7.7 * sin(2 * pi * i / 20), h + 2.8) for i in range(20)],
+  rot=[(0, 0, 360 * i / 20) for i in range(20)],
+  group="camera/controls",
+  name="rewind_tick"
+)
+
+advance_lever = box(14.5, 3.8, 2.0, at=(35.0, 9.2, h + 1.2))
+  | bevel(vertical, 0.5, segs=2)
+  | mat("satin_chrome", color=(0.82, 0.83, 0.84), metallic=0.93, roughness=0.24)
+  | group("camera/controls")
+  | intent("seated")
+
+shoe_base = box(18.0, 15.0, 1.5, at=(-2.0, 0.0, h + 0.55))
+  | mat("brushed_silver", color=(0.74, 0.76, 0.78), metallic=0.92, roughness=0.30)
+  | group("camera/controls")
+  | intent("seated")
+shoe_rail_l = box(2.0, 15.0, 3.0, at=(-9.0, 0.0, h + 2.6))
+  | mat("satin_chrome", color=(0.80, 0.81, 0.82), metallic=0.94, roughness=0.22)
+  | group("camera/controls")
+  | intent("seated")
+shoe_rail_r = box(2.0, 15.0, 3.0, at=(5.0, 0.0, h + 2.6))
+  | mat("satin_chrome", color=(0.80, 0.81, 0.82), metallic=0.94, roughness=0.22)
+  | group("camera/controls")
+  | intent("seated")
+
+vf_bezel = box(15.5, 2.0, 8.6, at=(-26.0, front - 0.3, h - 8.0))
+  | mat("satin_chrome", color=(0.78, 0.80, 0.82), metallic=0.92, roughness=0.24)
+  | group("camera/finder")
+  | intent("seated")
+vf_glass = box(12.0, 1.0, 5.8, at=(-26.0, front - 1.15, h - 8.0))
+  | mat("finder_glass", color=(0.16, 0.22, 0.28, 0.70), metallic=0.08, roughness=0.06, alpha=0.70, transmission=0.55)
+  | group("camera/finder")
+  | intent("reveal")
+
+rf_bezel = box(9.2, 2.0, 8.6, at=(-45.0, front - 0.3, h - 8.0))
+  | mat("satin_chrome", color=(0.78, 0.80, 0.82), metallic=0.92, roughness=0.24)
+  | group("camera/finder")
+  | intent("seated")
+rf_glass = box(6.4, 1.0, 5.8, at=(-45.0, front - 1.15, h - 8.0))
+  | mat("finder_glass", color=(0.20, 0.26, 0.32, 0.70), metallic=0.08, roughness=0.06, alpha=0.70, transmission=0.55)
+  | group("camera/finder")
+  | intent("reveal")
+
+lug_l = cyl(2.2, 6.5, segs=16, axis=x, at=(-w / 2 - 1.0, 0.0, h - 8.0))
+  | mat("satin_chrome", color=(0.80, 0.81, 0.82), metallic=0.94, roughness=0.22)
+  | group("camera/body")
+  | intent("seated")
+lug_r = cyl(2.2, 6.5, segs=16, axis=x, at=(w / 2 + 1.0, 0.0, h - 8.0))
+  | mat("satin_chrome", color=(0.80, 0.81, 0.82), metallic=0.94, roughness=0.22)
+  | group("camera/body")
+  | intent("seated")

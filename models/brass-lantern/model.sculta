@@ -1,0 +1,148 @@
+# Antique brass oil lantern. Millimetres, Z-up.
+# Game-ready prop: separate brass, glass, wood, wax, and flame parts.
+# Patina, carved grain, and clear glass are material factors only; there are no texture maps.
+units("mm")
+
+brass = (0.72, 0.52, 0.22)
+brass_dark = (0.42, 0.30, 0.14)
+patina = (0.28, 0.38, 0.30)
+wood = (0.36, 0.20, 0.10)
+wax = (0.93, 0.88, 0.74)
+flame_col = (1.0, 0.62, 0.18)
+
+# Foot and fuel font.
+foot = cyl(48, 8, segs=40, z0=0)
+  | bevel(top_rim, 1.2, segs=2)
+  | mat("weathered_brass", color=brass_dark, metallic=0.88, roughness=0.48)
+  | group("lantern/base")
+  | intent("seated")
+
+font = revolve([
+  (0, 0),
+  (40, 0),
+  (42, 4),
+  (40, 10),
+  (34, 22),
+  (28, 28),
+  (22, 30),
+  (0, 30)
+], segs=40)
+  | move(0, 0, 7)
+  | mat("brass_font", color=brass, metallic=0.92, roughness=0.36)
+  | group("lantern/base")
+  | intent("seated")
+
+# Thin patina bands on the font, not a texture.
+patina_band = pipe(41.2, 39.4, 3.2, segs=40, z0=16)
+  | mat("bronze_patina", color=patina, metallic=0.55, roughness=0.72)
+  | group("lantern/base")
+  | intent("reveal")
+
+patina_hood = pipe(38.4, 36.6, 2.2, segs=36, z0=136)
+  | mat("bronze_patina", color=patina, metallic=0.5, roughness=0.76)
+  | group("lantern/top")
+  | intent("reveal")
+
+# Glass chamber. Transmission is stored for GLB; the preview only tints it.
+glass = pipe(32.5, 30.2, 92, segs=40, z0=36)
+  | mat("clear_glass", color=(0.78, 0.86, 0.90, 0.28), metallic=0.0, roughness=0.04, alpha=0.28, transmission=0.92, double_sided=true)
+  | group("lantern/glass")
+  | intent("reveal")
+
+glass_foot = pipe(34.5, 31.5, 5, segs=40, z0=34)
+  | mat("brass_collar", color=brass, metallic=0.9, roughness=0.34)
+  | group("lantern/frame")
+  | intent("seated")
+
+glass_cap = pipe(34.5, 31.5, 5, segs=40, z0=126)
+  | mat("brass_collar", color=brass, metallic=0.9, roughness=0.34)
+  | group("lantern/frame")
+  | intent("seated")
+
+# Four cage posts.
+_post = cyl(2.3, 96, segs=12, z0=34)
+post_0 = _post | move(36.5, 0, 0) | mat("brass_post", color=brass, metallic=0.9, roughness=0.38) | group("lantern/frame") | intent("seated")
+post_1 = _post | move(0, 36.5, 0) | mat("brass_post", color=brass, metallic=0.9, roughness=0.38) | group("lantern/frame") | intent("seated")
+post_2 = _post | move(-36.5, 0, 0) | mat("brass_post", color=brass, metallic=0.9, roughness=0.38) | group("lantern/frame") | intent("seated")
+post_3 = _post | move(0, -36.5, 0) | mat("brass_post", color=brass, metallic=0.9, roughness=0.38) | group("lantern/frame") | intent("seated")
+
+# Hood, vent ring, and cap.
+hood = revolve([
+  (0, 0),
+  (38, 0),
+  (40, 4),
+  (34, 12),
+  (22, 20),
+  (16, 24),
+  (0, 24)
+], segs=40)
+  | move(0, 0, 130)
+  | mat("brass_hood", color=brass, metallic=0.91, roughness=0.40)
+  | group("lantern/top")
+  | intent("seated")
+
+vent = pipe(18.5, 12.5, 6, segs=28, z0=152)
+  | mat("weathered_brass", color=brass_dark, metallic=0.86, roughness=0.5)
+  | group("lantern/top")
+  | intent("seated")
+
+cap = cyl(14, 4, segs=28, z0=157)
+  | mat("brass_cap", color=brass, metallic=0.92, roughness=0.32)
+  | group("lantern/top")
+  | intent("seated")
+
+finial = sphere(4.2, segs=16, rings=10, at=(0, 0, 164))
+  | mat("brass_finial", color=brass, metallic=0.93, roughness=0.30)
+  | group("lantern/top")
+  | intent("seated")
+
+# Bail hangs from side lugs on the hood rim. Grooves stand in for carving.
+lug_r = cyl(3.2, 8, segs=14, axis=x, at=(40, 0, 136))
+  | mat("brass_lug", color=brass_dark, metallic=0.88, roughness=0.46)
+  | group("lantern/handle")
+  | intent("seated")
+lug_l = cyl(3.2, 8, segs=14, axis=x, at=(-40, 0, 136))
+  | mat("brass_lug", color=brass_dark, metallic=0.88, roughness=0.46)
+  | group("lantern/handle")
+  | intent("seated")
+
+bail = arc_tube(center=(0, 0, 138), rx=44, rz=58, start=0, end=180, r=2.4)
+  | mat("brass_bail", color=brass_dark, metallic=0.88, roughness=0.44)
+  | group("lantern/handle")
+  | intent("seated")
+
+grip = cyl(6.2, 36, segs=20, axis=x, at=(0, 0, 194))
+  | mat("carved_wood", color=wood, metallic=0.0, roughness=0.68)
+  | group("lantern/handle")
+  | intent("seated")
+
+groove_a = pipe(6.6, 5.4, 1.6, segs=16, axis=x, at=(-10, 0, 194))
+  | mat("wood_groove", color=(0.22, 0.12, 0.06), metallic=0.0, roughness=0.74)
+  | group("lantern/handle")
+  | intent("reveal")
+groove_b = pipe(6.6, 5.4, 1.6, segs=16, axis=x, at=(0, 0, 194))
+  | mat("wood_groove", color=(0.22, 0.12, 0.06), metallic=0.0, roughness=0.74)
+  | group("lantern/handle")
+  | intent("reveal")
+groove_c = pipe(6.6, 5.4, 1.6, segs=16, axis=x, at=(10, 0, 194))
+  | mat("wood_groove", color=(0.22, 0.12, 0.06), metallic=0.0, roughness=0.74)
+  | group("lantern/handle")
+  | intent("reveal")
+
+# Candle and a small emissive flame. Glow does not light the surrounding brass.
+candle = cyl(9, 28, segs=24, z0=37)
+  | mat("candle_wax", color=wax, metallic=0.0, roughness=0.62)
+  | group("lantern/candle")
+  | intent("seated")
+
+wick = cyl(0.7, 6, segs=8, z0=64)
+  | mat("wick", color=(0.12, 0.10, 0.08), metallic=0.0, roughness=0.8)
+  | group("lantern/candle")
+  | intent("seated")
+
+flame = sphere(4.2, segs=16, rings=12)
+  | scale(0.7, 0.7, 1.55)
+  | move(0, 0, 74)
+  | mat("candle_flame", color=(1.0, 0.55, 0.12), metallic=0.0, roughness=0.28, emissive=flame_col, emissive_strength=12.0)
+  | group("lantern/candle")
+  | intent("reveal")

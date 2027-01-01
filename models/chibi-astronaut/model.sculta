@@ -1,0 +1,58 @@
+# Chibi astronaut. Millimetres, Z-up, facing -Y, standing A-pose.
+# Forms are blended primitives. There is no Pixar shader, reflection, or animation topology.
+units("mm")
+
+suit = (0.93, 0.93, 0.95)
+suit_shade = (0.78, 0.80, 0.84)
+orange = (0.95, 0.42, 0.10)
+gold = (0.86, 0.66, 0.18)
+dark = (0.18, 0.18, 0.20)
+pack = (0.82, 0.84, 0.88)
+
+# Boots and short legs, feet apart.
+boot_l = ellipsoid(16, 22, 12) | move(20, -4, 12) | mat("boot", color=suit, metallic=0.02, roughness=0.48) | group("astro/legs") | intent("seated")
+boot_r = ellipsoid(16, 22, 12) | move(-20, -4, 12) | mat("boot", color=suit, metallic=0.02, roughness=0.48) | group("astro/legs") | intent("seated")
+sole_l = ellipsoid(15, 20, 4) | move(20, -4, 4) | mat("sole", color=orange, metallic=0.05, roughness=0.55) | group("astro/legs") | intent("seated")
+sole_r = ellipsoid(15, 20, 4) | move(-20, -4, 4) | mat("sole", color=orange, metallic=0.05, roughness=0.55) | group("astro/legs") | intent("seated")
+leg_l = capsule(13, 28) | move(18, 0, 36) | mat("suit", color=suit, metallic=0.02, roughness=0.42) | group("astro/legs") | intent("seated")
+leg_r = capsule(13, 28) | move(-18, 0, 36) | mat("suit", color=suit, metallic=0.02, roughness=0.42) | group("astro/legs") | intent("seated")
+knee_l = torus(13.5, 2.4, segs=20, rings=10) | move(18, 0, 34) | mat("accent", color=orange, metallic=0.08, roughness=0.4) | group("astro/legs") | intent("reveal")
+knee_r = torus(13.5, 2.4, segs=20, rings=10) | move(-18, 0, 34) | mat("accent", color=orange, metallic=0.08, roughness=0.4) | group("astro/legs") | intent("reveal")
+
+# Chunky torso.
+_hips = ellipsoid(28, 20, 16) | move(0, 0, 58)
+_torso = ellipsoid(30, 22, 26) | move(0, 0, 82)
+body = _hips | smooth_add(_torso, 8) | mat("suit", color=suit, metallic=0.02, roughness=0.42) | group("astro/torso") | intent("seated")
+belt = torus(27, 3.2, segs=28, rings=10) | scale(1.0, 0.78, 1.0) | move(0, 0, 64) | mat("accent", color=orange, metallic=0.08, roughness=0.4) | group("astro/torso") | intent("reveal")
+chest = ellipsoid(14, 5, 10) | move(0, -20, 86) | mat("chest", color=suit_shade, metallic=0.04, roughness=0.4) | group("astro/torso") | intent("seated")
+badge = ellipsoid(6, 2.4, 4) | move(0, -24, 88) | mat("accent", color=orange, metallic=0.1, roughness=0.38) | group("astro/torso") | intent("reveal")
+collar = torus(16, 4, segs=24, rings=10) | move(0, 0, 104) | mat("accent", color=orange, metallic=0.08, roughness=0.38) | group("astro/torso") | intent("seated")
+
+# Arms out and down, A-pose. Gloves are mitten ellipsoids.
+arm_l = capsule(10, 26) | rot(0, -38, 0) | move(40, -2, 86) | mat("suit", color=suit, metallic=0.02, roughness=0.42) | group("astro/arms") | intent("seated")
+arm_r = capsule(10, 26) | rot(0, 38, 0) | move(-40, -2, 86) | mat("suit", color=suit, metallic=0.02, roughness=0.42) | group("astro/arms") | intent("seated")
+cuff_l = torus(10.5, 2.2, segs=18, rings=8) | rot(0, -38, 0) | move(50, -2, 74) | mat("accent", color=orange, metallic=0.08, roughness=0.4) | group("astro/arms") | intent("reveal")
+cuff_r = torus(10.5, 2.2, segs=18, rings=8) | rot(0, 38, 0) | move(-50, -2, 74) | mat("accent", color=orange, metallic=0.08, roughness=0.4) | group("astro/arms") | intent("reveal")
+glove_l = ellipsoid(12, 10, 11) | move(56, -4, 64) | mat("glove", color=suit, metallic=0.02, roughness=0.5) | group("astro/arms") | intent("seated")
+glove_r = ellipsoid(12, 10, 11) | move(-56, -4, 64) | mat("glove", color=suit, metallic=0.02, roughness=0.5) | group("astro/arms") | intent("seated")
+shoulder_l = sphere(13, segs=18, rings=12) | move(28, 0, 98) | mat("suit", color=suit, metallic=0.02, roughness=0.42) | group("astro/arms") | intent("seated")
+shoulder_r = sphere(13, segs=18, rings=12) | move(-28, 0, 98) | mat("suit", color=suit, metallic=0.02, roughness=0.42) | group("astro/arms") | intent("seated")
+
+# Oversized helmet. Visor is a gold metallic shell; the preview cannot reflect a scene.
+helmet = sphere(40, segs=32, rings=20) | move(0, 0, 138) | mat("helmet", color=suit, metallic=0.06, roughness=0.32) | group("astro/helmet") | intent("seated")
+visor_rim = ellipsoid(33, 12, 25) | move(0, -24, 136) | mat("accent", color=orange, metallic=0.1, roughness=0.36) | group("astro/helmet") | intent("reveal")
+visor = ellipsoid(29, 15, 21) | move(0, -28, 136) | mat("visor", color=gold, metallic=1.0, roughness=0.06) | group("astro/helmet") | intent("reveal")
+ear_l = cyl(7, 8, segs=16, axis=x) | move(38, 0, 138) | mat("helmet", color=suit_shade, metallic=0.08, roughness=0.34) | group("astro/helmet") | intent("seated")
+ear_r = cyl(7, 8, segs=16, axis=x) | move(-38, 0, 138) | mat("helmet", color=suit_shade, metallic=0.08, roughness=0.34) | group("astro/helmet") | intent("seated")
+antenna = cyl(1.6, 16, segs=8) | move(14, 8, 182) | mat("accent", color=orange, metallic=0.1, roughness=0.35) | group("astro/helmet") | intent("seated")
+antenna_tip = sphere(3.2, segs=12, rings=8) | move(14, 8, 192) | mat("accent", color=orange, metallic=0.1, roughness=0.35) | group("astro/helmet") | intent("seated")
+
+# Backpack jetpack.
+pack_body = box(36, 16, 42) | bevel(vertical, 3, segs=2) | move(0, 26, 84) | mat("pack", color=pack, metallic=0.12, roughness=0.38) | group("astro/pack") | intent("seated")
+pack_stripe = box(28, 4, 8) | move(0, 34, 92) | mat("accent", color=orange, metallic=0.1, roughness=0.38) | group("astro/pack") | intent("reveal")
+tank_l = capsule(7, 28) | move(12, 30, 82) | mat("tank", color=suit_shade, metallic=0.2, roughness=0.32) | group("astro/pack") | intent("seated")
+tank_r = capsule(7, 28) | move(-12, 30, 82) | mat("tank", color=suit_shade, metallic=0.2, roughness=0.32) | group("astro/pack") | intent("seated")
+nozzle_l = cone(6, 3.5, 10, segs=16) | move(12, 30, 58) | mat("nozzle", color=dark, metallic=0.4, roughness=0.35) | group("astro/pack") | intent("seated")
+nozzle_r = cone(6, 3.5, 10, segs=16) | move(-12, 30, 58) | mat("nozzle", color=dark, metallic=0.4, roughness=0.35) | group("astro/pack") | intent("seated")
+strap_l = box(5, 18, 8) | move(16, 14, 96) | mat("accent", color=orange, metallic=0.08, roughness=0.42) | group("astro/pack") | intent("seated")
+strap_r = box(5, 18, 8) | move(-16, 14, 96) | mat("accent", color=orange, metallic=0.08, roughness=0.42) | group("astro/pack") | intent("seated")
