@@ -214,6 +214,7 @@ async function recompute(body) {
     return;
   }
   await showStatus(status, false);
+  pageRevision = status.revision || pageRevision;
 }
 
 async function showStatus(status, fit) {
@@ -234,6 +235,7 @@ async function showStatus(status, fit) {
   currentSelector = "";
   selectorEl.textContent = "尚未选择";
   pickMetaEl.textContent = "";
+  publishSelector("");
   const warnings = status.warnings || [];
   if (!warnings.length) {
     warningsEl.textContent = "没有未声明的漂浮壳体";
@@ -310,6 +312,15 @@ function pickAt(event) {
   selectorEl.textContent = face.selector;
   pickMetaEl.textContent = face.group ? `零件 ${face.part} · 组 ${face.group} · ${face.tag}` : `零件 ${face.part} · ${face.tag}`;
   highlightFace(hit, face);
+  publishSelector(currentSelector);
+}
+
+function publishSelector(selector) {
+  fetch("/agent/selector", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ selector }),
+  }).catch(() => {});
 }
 
 renderer.domElement.addEventListener("pointerdown", (event) => {
@@ -462,6 +473,9 @@ window.addEventListener("keydown", (event) => {
 window.addEventListener("resize", resize);
 resize();
 
+let pageRevision = 0;
+let viewerBusy = false;
+
 fetch("/status.json")
   .then((res) => res.json())
   .then((status) => {
@@ -469,14 +483,25 @@ fetch("/status.json")
       setStatus(status.error || "载入失败", true);
       return;
     }
+    pageRevision = status.revision || 0;
     return showStatus(status, true).then(() => refreshTimeline(false));
   })
-  .then(() => fetch("/agent.json").then((res) => res.json()))
-  .then((agent) => {
-    const note = document.getElementById("agent-note");
-    if (note && agent?.message) note.textContent = agent.message;
-  })
   .catch((err) => setStatus(String(err), true));
+
+setInterval(async () => {
+  if (viewerBusy) return;
+  try {
+    const status = await fetch("/status.json").then((res) => res.json());
+    if (!status.ok || status.revision == null || status.revision === pageRevision) return;
+    viewerBusy = true;
+    pageRevision = status.revision;
+    await showStatus(status, false);
+  } catch (err) {
+    setStatus(String(err), true);
+  } finally {
+    viewerBusy = false;
+  }
+}, 1000);
 
 renderer.setAnimationLoop(() => {
   controls.update();

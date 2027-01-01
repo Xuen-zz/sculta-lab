@@ -56,7 +56,7 @@ pub fn load_script(relative: &str) -> Result<String, String> {
     fs::read_to_string(&path).map_err(|err| format!("无法读取 {}：{err}", path.display()))
 }
 
-pub fn evaluate(script: &str) -> Result<EvalOk, EvalErr> {
+pub fn prepare_script(script: &str) -> Result<String, EvalErr> {
     if let Some(message) = crate::assembly::helper_error(script) {
         return Err(EvalErr {
             engine_ms: 0.0,
@@ -73,7 +73,48 @@ pub fn evaluate(script: &str) -> Result<EvalOk, EvalErr> {
     } else {
         script.to_string()
     };
-    let prepared = crate::connectivity::strip_float_intents(&prepared);
+    Ok(crate::connectivity::strip_float_intents(&prepared))
+}
+
+pub fn render_view(script: &str, view: &str) -> Result<Vec<u8>, String> {
+    if !matches!(view, "front" | "right" | "top" | "iso") {
+        return Err(format!("不支持的视图 {view}"));
+    }
+    let prepared = prepare_script(script).map_err(|err| err.message)?;
+    let sculta = find_sculta()?;
+    let work = temp_dir();
+    fs::create_dir_all(&work).map_err(|err| format!("无法创建临时目录：{err}"))?;
+    let png_path = work.join("view.png");
+    let png_text = png_path.to_str().ok_or_else(|| "渲染路径无效".to_string())?;
+    let eval = run_sculta(
+        &sculta,
+        &[
+            "eval",
+            "--strict",
+            "--scene",
+            "--view",
+            view,
+            "--size",
+            "640",
+            "--render",
+            png_text,
+            "-",
+        ],
+        Some(&prepared),
+    );
+    let result = match eval {
+        Ok(output) if output.status == 0 && png_path.is_file() => {
+            fs::read(&png_path).map_err(|err| format!("无法读取渲染图：{err}"))
+        }
+        Ok(output) => Err(join_output(&output.stdout, &output.stderr)),
+        Err(err) => Err(err),
+    };
+    let _ = fs::remove_dir_all(&work);
+    result
+}
+
+pub fn evaluate(script: &str) -> Result<EvalOk, EvalErr> {
+    let prepared = prepare_script(script)?;
     let mut ok = evaluate_prepared(&prepared)?;
     let warnings = crate::connectivity::floating_warnings(script, &ok.parts, &ok.glb, &ok.unit);
     if !warnings.is_empty() {

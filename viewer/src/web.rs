@@ -1,8 +1,9 @@
 use crate::bridge::{evaluate, load_script, EvalErr, EvalOk};
 use crate::faces::face_map;
 use crate::params::{merge_ranges, params_json, parse_top_params, set_param, Param};
-use crate::model;
+use crate::bridge::render_view;
 use crate::timeline::{decode_png_data_url, review_note, round_json, Round, Timeline};
+use std::collections::HashMap;
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{Read, Write};
@@ -26,6 +27,9 @@ struct WebState {
     status: Value,
     faces: Value,
     param_baseline: Vec<Param>,
+    selector: String,
+    revision: u64,
+    views: HashMap<String, Vec<u8>>,
 }
 
 pub fn serve() {
@@ -70,6 +74,9 @@ fn load_named(name: &str, relative: &str) -> WebState {
             }),
             faces: json!({ "count": 0, "faces": [] }),
             param_baseline: Vec::new(),
+            selector: String::new(),
+            revision: 1,
+            views: HashMap::new(),
         },
     }
 }
@@ -121,6 +128,9 @@ fn evaluate_script_with_baseline(
                 }),
                 faces,
                 param_baseline,
+                selector: String::new(),
+                revision: 0,
+                views: HashMap::new(),
             }
         }
         Err(EvalErr { engine_ms, message }) => WebState {
@@ -139,6 +149,9 @@ fn evaluate_script_with_baseline(
             }),
             faces: json!({ "count": 0, "faces": [] }),
             param_baseline,
+            selector: String::new(),
+            revision: 0,
+            views: HashMap::new(),
         },
     }
 }
@@ -173,7 +186,7 @@ fn handle_client(
         ("GET" | "HEAD", "/status.json") => {
             let body = {
                 let guard = state.lock().expect("web state");
-                serde_json::to_vec(&guard.status).unwrap_or_else(|_| b"{}".to_vec())
+                serde_json::to_vec(&status_with_revision(&guard)).unwrap_or_else(|_| b"{}".to_vec())
             };
             write_response(
                 &mut stream,
@@ -229,8 +242,11 @@ fn handle_client(
                 false,
             )
         }
-        ("GET" | "HEAD", "/agent.json") => {
-            let body = serde_json::to_vec(&model::config_json()).unwrap_or_else(|_| b"{}".to_vec());
+        ("GET" | "HEAD", "/agent/state") => {
+            let body = {
+                let guard = state.lock().expect("web state");
+                serde_json::to_vec(&agent_state(&guard)).unwrap_or_else(|_| b"{}".to_vec())
+            };
             write_response(
                 &mut stream,
                 200,
@@ -238,6 +254,61 @@ fn handle_client(
                 &body,
                 head_only,
             )
+        }
+        ("GET" | "HEAD", "/agent/script") => {
+            let script = state.lock().expect("web state").script.clone();
+            write_response(
+                &mut stream,
+                200,
+                "text/plain; charset=utf-8",
+                script.as_bytes(),
+                head_only,
+            )
+        }
+        ("GET" | "HEAD", "/agent/selector") => {
+            let body = {
+                let guard = state.lock().expect("web state");
+                serde_json::to_vec(&json!({ "selector": guard.selector })).unwrap_or_else(|_| b"{}".to_vec())
+            };
+            write_response(
+                &mut stream,
+                200,
+                "application/json; charset=utf-8",
+                &body,
+                head_only,
+            )
+        }
+        ("POST", "/agent/selector") => {
+            let next = set_selector(state, &request.body);
+            let body = serde_json::to_vec(&next).unwrap_or_else(|_| b"{}".to_vec());
+            write_response(&mut stream, 200, "application/json; charset=utf-8", &body, false)
+        }
+        ("POST", "/agent/script") => {
+            let next = agent_load_script(state, &request.body);
+            let code = if next.get("ok").and_then(Value::as_bool) == Some(true) { 200 } else { 400 };
+            let body = serde_json::to_vec(&next).unwrap_or_else(|_| b"{}".to_vec());
+            write_response(&mut stream, code, "application/json; charset=utf-8", &body, false)
+        }
+        ("POST", "/agent/recompute") => {
+            let next = recompute_from_body(state, b"{}");
+            let code = if next.get("ok").and_then(Value::as_bool) == Some(true) { 200 } else { 400 };
+            let body = serde_json::to_vec(&agent_reply(state, next)).unwrap_or_else(|_| b"{}".to_vec());
+            write_response(&mut stream, code, "application/json; charset=utf-8", &body, false)
+        }
+        ("POST", "/agent/param") => {
+            let next = agent_set_param(state, &request.body);
+            let code = if next.get("ok").and_then(Value::as_bool) == Some(true) { 200 } else { 400 };
+            let body = serde_json::to_vec(&next).unwrap_or_else(|_| b"{}".to_vec());
+            write_response(&mut stream, code, "application/json; charset=utf-8", &body, false)
+        }
+        ("POST", "/agent/render") => {
+            let next = agent_render(state, &request.body);
+            let code = if next.get("ok").and_then(Value::as_bool) == Some(true) { 200 } else { 400 };
+            let body = serde_json::to_vec(&next).unwrap_or_else(|_| b"{}".to_vec());
+            write_response(&mut stream, code, "application/json; charset=utf-8", &body, false)
+        }
+        ("GET" | "HEAD", path) if path.starts_with("/agent/view/") => {
+            serve_agent_view(&mut stream, state, path, head_only)
         }
         ("GET" | "HEAD", "/timeline.json") => {
             let body = {
@@ -308,70 +379,16 @@ fn self_check(state: &Mutex<WebState>, timeline: &Mutex<Timeline>, body: &[u8]) 
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
-    let mut script = payload
+    let script = payload
         .get("script")
         .and_then(Value::as_str)
         .map(str::to_string)
         .unwrap_or_else(|| state.lock().expect("web state").script.clone());
-    let llm_ready = model::llm_endpoint().is_some();
-    let mut llm_note = model::config_message(llm_ready, model::vlm_endpoint().is_some());
-    if !prompt.trim().is_empty() && llm_ready {
-        match model::generate_script(&prompt, &script) {
-            Ok(generated) => {
-                script = generated;
-                llm_note = "已根据提示词生成脚本。".to_string();
-            }
-            Err(err) => {
-                let round = failed_round(&prompt, &script, &format!("脚本生成失败：{err}"), &llm_note, false);
-                let stored = timeline.lock().expect("timeline").push(round);
-                return json!({
-                    "ok": false,
-                    "error": stored.error,
-                    "round": round_json(&stored),
-                    "agent": model::config_json(),
-                });
-            }
-        }
-    } else if !prompt.trim().is_empty() {
-        llm_note = format!(
-            "提示词已记录。{} 脚本步骤使用提交的脚本，未做生成。",
-            model::config_message(false, model::vlm_endpoint().is_some())
-        );
-    }
-
     let name = state.lock().expect("web state").name.clone();
     let path = state.lock().expect("web state").script_path.clone();
-    let mut loaded = evaluate_script(&name, &path, script.clone());
-    let mut ok = loaded.status.get("ok").and_then(Value::as_bool) == Some(true);
-    let mut retry_used = false;
-    let mut review = review_note(ok);
-    if !ok {
-        let inspect_error = status_error(&loaded);
-        if llm_ready {
-            match model::rewrite_script(&prompt, &script, &inspect_error) {
-                Ok(rewritten) => {
-                    retry_used = true;
-                    script = rewritten;
-                    loaded = evaluate_script(&name, &path, script.clone());
-                    ok = loaded.status.get("ok").and_then(Value::as_bool) == Some(true);
-                    llm_note = format!("{llm_note} inspect 未通过，已做一次改写重试。");
-                    review = if ok {
-                        "改写后 inspect 已通过。".to_string()
-                    } else {
-                        format!("改写后 inspect 仍未通过：{}", status_error(&loaded))
-                    };
-                }
-                Err(err) => {
-                    review = format!("inspect 未通过，改写重试失败：{err}");
-                }
-            }
-        } else {
-            review = format!(
-                "inspect 未通过，已拒绝。没有可用的语言模型，不能改写重试。{inspect_error}"
-            );
-        }
-    }
-
+    let loaded = evaluate_script(&name, &path, script.clone());
+    let ok = loaded.status.get("ok").and_then(Value::as_bool) == Some(true);
+    let review = review_note(ok);
     let round = Round {
         id: 0,
         prompt,
@@ -399,21 +416,24 @@ fn self_check(state: &Mutex<WebState>, timeline: &Mutex<Timeline>, body: &[u8]) 
             .get("vertices")
             .and_then(Value::as_u64)
             .unwrap_or(0),
-        llm_note,
-        review,
+        llm_note: "脚本由控制本软件的智能体提供。本进程只做 inspect 和四视图。".to_string(),
+        review: if ok {
+            review
+        } else {
+            format!("inspect 未通过，已拒绝。{}", status_error(&loaded))
+        },
         critique: String::new(),
-        retry_used,
+        retry_used: false,
         views: Default::default(),
     };
     let stored = timeline.lock().expect("timeline").push(round);
     if ok {
-        let mut status = loaded.status.clone();
+        store_state(state, loaded);
+        let mut status = status_with_revision(&state.lock().expect("web state"));
         if let Some(object) = status.as_object_mut() {
             object.insert("script".to_string(), json!(script));
             object.insert("round".to_string(), round_json(&stored));
-            object.insert("agent".to_string(), model::config_json());
         }
-        *state.lock().expect("web state") = loaded;
         status
     } else {
         json!({
@@ -421,27 +441,7 @@ fn self_check(state: &Mutex<WebState>, timeline: &Mutex<Timeline>, body: &[u8]) 
             "error": stored.error,
             "engine_ms": stored.engine_ms,
             "round": round_json(&stored),
-            "agent": model::config_json(),
         })
-    }
-}
-
-fn failed_round(prompt: &str, script: &str, error: &str, llm_note: &str, retry_used: bool) -> Round {
-    Round {
-        id: 0,
-        prompt: prompt.to_string(),
-        script: script.to_string(),
-        ok: false,
-        error: error.to_string(),
-        inspect_text: String::new(),
-        engine_ms: 0.0,
-        triangles: 0,
-        vertices: 0,
-        llm_note: llm_note.to_string(),
-        review: error.to_string(),
-        critique: String::new(),
-        retry_used,
-        views: Default::default(),
     }
 }
 
@@ -509,77 +509,15 @@ fn finish_review(
                 views: Default::default(),
             })
     };
-    if model::vlm_endpoint().is_none() {
-        round.review = review_note(true);
-        round.critique.clear();
-        let stored = store(round);
-        return json!({ "ok": true, "round": round_json(&stored), "recapture": false, "agent": model::config_json() });
-    }
-    match model::review_views(&round.prompt, &views) {
-        Ok((revise, critique)) => {
-            round.critique = critique.clone();
-            if !revise {
-                round.review = format!("视觉复查通过。{critique}");
-                let stored = store(round);
-                return json!({ "ok": true, "round": round_json(&stored), "recapture": false });
-            }
-            if round.retry_used || model::llm_endpoint().is_none() {
-                let why = if round.retry_used {
-                    "已经改写过一次，停止。"
-                } else {
-                    "没有可用的语言模型，不能按视觉评语改写。"
-                };
-                round.review = format!("视觉复查提出修改。{critique} {why}");
-                let stored = store(round);
-                return json!({ "ok": true, "round": round_json(&stored), "recapture": false });
-            }
-            match model::rewrite_script(&round.prompt, &round.script, &critique) {
-                Ok(rewritten) => {
-                    round.retry_used = true;
-                    let name = state.lock().expect("web state").name.clone();
-                    let path = state.lock().expect("web state").script_path.clone();
-                    let loaded = evaluate_script(&name, &path, rewritten.clone());
-                    if loaded.status.get("ok").and_then(Value::as_bool) == Some(true) {
-                        round.ok = true;
-                        round.error.clear();
-                        round.script = rewritten.clone();
-                        round.views.clear();
-                        round.inspect_text = loaded
-                            .status
-                            .get("inspect_text")
-                            .and_then(Value::as_str)
-                            .unwrap_or("")
-                            .to_string();
-                        round.review = format!("视觉复查提出修改，已做一次改写重试。{critique}");
-                        *state.lock().expect("web state") = loaded;
-                        let stored = store(round);
-                        json!({
-                            "ok": true,
-                            "round": round_json(&stored),
-                            "recapture": true,
-                            "script": rewritten,
-                        })
-                    } else {
-                        round.ok = false;
-                        round.error = status_error(&loaded);
-                        round.review = format!("视觉改写后 inspect 未通过：{}", round.error);
-                        let stored = store(round);
-                        json!({ "ok": false, "error": stored.error, "round": round_json(&stored), "recapture": false })
-                    }
-                }
-                Err(err) => {
-                    round.review = format!("视觉复查提出修改，改写失败：{err}");
-                    let stored = store(round);
-                    json!({ "ok": true, "round": round_json(&stored), "recapture": false })
-                }
-            }
-        }
-        Err(err) => {
-            round.review = format!("视觉复查未能完成：{err}");
-            let stored = store(round);
-            json!({ "ok": true, "round": round_json(&stored), "recapture": false })
-        }
-    }
+    let _ = (state, views);
+    round.review = if round.ok {
+        "四视图已保存。视觉判断由控制本软件的智能体完成。".to_string()
+    } else {
+        round.review
+    };
+    round.critique.clear();
+    let stored = store(round);
+    json!({ "ok": true, "round": round_json(&stored), "recapture": false })
 }
 
 fn serve_timeline_view(
@@ -659,9 +597,179 @@ fn recompute_from_body(state: &Mutex<WebState>, body: &[u8]) -> Value {
         )
     };
 
-    let status = loaded.status.clone();
-    *state.lock().expect("web state") = loaded;
+    store_state(state, loaded);
+    status_with_revision(&state.lock().expect("web state"))
+}
+
+fn store_state(state: &Mutex<WebState>, mut loaded: WebState) {
+    let mut guard = state.lock().expect("web state");
+    loaded.revision = guard.revision + 1;
+    *guard = loaded;
+}
+
+fn status_with_revision(state: &WebState) -> Value {
+    let mut status = state.status.clone();
+    if let Some(object) = status.as_object_mut() {
+        object.insert("revision".to_string(), json!(state.revision));
+        object.insert("selector".to_string(), json!(state.selector));
+    }
     status
+}
+
+fn agent_state(state: &WebState) -> Value {
+    json!({
+        "ok": state.status.get("ok").cloned().unwrap_or(json!(false)),
+        "revision": state.revision,
+        "name": state.name,
+        "script_path": state.script_path,
+        "script": state.script,
+        "inspect_text": state.status.get("inspect_text").cloned().unwrap_or(json!("")),
+        "triangles": state.status.get("triangles").cloned().unwrap_or(json!(0)),
+        "vertices": state.status.get("vertices").cloned().unwrap_or(json!(0)),
+        "warnings": state.status.get("warnings").cloned().unwrap_or(json!([])),
+        "params": state.status.get("params").cloned().unwrap_or(json!([])),
+        "selector": state.selector,
+        "error": state.status.get("error").cloned().unwrap_or(Value::Null),
+        "views": {
+            "front": "/agent/view/front.png",
+            "right": "/agent/view/right.png",
+            "top": "/agent/view/top.png",
+            "iso": "/agent/view/iso.png"
+        }
+    })
+}
+
+fn agent_reply(state: &Mutex<WebState>, status: Value) -> Value {
+    let guard = state.lock().expect("web state");
+    let mut body = agent_state(&guard);
+    if status.get("ok").and_then(Value::as_bool) != Some(true) {
+        body["ok"] = json!(false);
+        body["error"] = status.get("error").cloned().unwrap_or(json!("计算失败"));
+    }
+    body
+}
+
+fn agent_load_script(state: &Mutex<WebState>, body: &[u8]) -> Value {
+    let payload: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+    let (name, path, script) = if let Some(relative) = payload.get("path").and_then(Value::as_str) {
+        if relative.contains("..") || relative.starts_with('/') {
+            return json!({ "ok": false, "error": "脚本路径必须是仓库内的相对路径" });
+        }
+        match load_script(relative) {
+            Ok(script) => (relative.to_string(), relative.to_string(), script),
+            Err(err) => return json!({ "ok": false, "error": err }),
+        }
+    } else if let Some(script) = payload.get("script").and_then(Value::as_str) {
+        let guard = state.lock().expect("web state");
+        (guard.name.clone(), guard.script_path.clone(), script.to_string())
+    } else {
+        return json!({ "ok": false, "error": "需要 script 或 path" });
+    };
+    let loaded = evaluate_script(&name, &path, script);
+    let ok = loaded.status.get("ok").and_then(Value::as_bool) == Some(true);
+    let error = status_error(&loaded);
+    if ok {
+        store_state(state, loaded);
+        let status = state.lock().expect("web state").status.clone();
+        return agent_reply(state, status);
+    }
+    agent_reply(state, json!({ "ok": false, "error": error }))
+}
+
+fn agent_set_param(state: &Mutex<WebState>, body: &[u8]) -> Value {
+    let payload: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+    let Some(name) = payload.get("name").and_then(Value::as_str) else {
+        return json!({ "ok": false, "error": "需要参数名" });
+    };
+    let Some(value) = payload.get("value").and_then(Value::as_f64) else {
+        return json!({ "ok": false, "error": "需要数值" });
+    };
+    let status = recompute_from_body(state, &serde_json::to_vec(&json!({ "set": { name: value } })).unwrap_or_default());
+    agent_reply(state, status)
+}
+
+fn agent_render(state: &Mutex<WebState>, body: &[u8]) -> Value {
+    let payload: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+    let requested = payload
+        .get("views")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_else(|| vec!["front".into(), "right".into(), "top".into(), "iso".into()]);
+    let script = {
+        let guard = state.lock().expect("web state");
+        if guard.status.get("ok").and_then(Value::as_bool) != Some(true) {
+            return json!({ "ok": false, "error": "当前脚本还没有通过 inspect" });
+        }
+        guard.script.clone()
+    };
+    let mut rendered = HashMap::new();
+    for view in &requested {
+        match render_view(&script, view) {
+            Ok(png) => {
+                rendered.insert(view.clone(), png);
+            }
+            Err(err) => return json!({ "ok": false, "error": err, "view": view }),
+        }
+    }
+    {
+        let mut guard = state.lock().expect("web state");
+        for (view, png) in rendered {
+            guard.views.insert(view, png);
+        }
+    }
+    let guard = state.lock().expect("web state");
+    let mut body = agent_state(&guard);
+    body["rendered"] = json!(requested);
+    body
+}
+
+fn serve_agent_view(
+    stream: &mut TcpStream,
+    state: &Mutex<WebState>,
+    path: &str,
+    head_only: bool,
+) -> std::io::Result<()> {
+    let name = path
+        .trim_start_matches("/agent/view/")
+        .strip_suffix(".png")
+        .unwrap_or("");
+    if !matches!(name, "front" | "right" | "top" | "iso") {
+        return write_response(stream, 404, "text/plain; charset=utf-8", b"not found", head_only);
+    }
+    let cached = state.lock().expect("web state").views.get(name).cloned();
+    let png = if let Some(png) = cached {
+        Some(png)
+    } else {
+        let script = state.lock().expect("web state").script.clone();
+        match render_view(&script, name) {
+            Ok(png) => {
+                state.lock().expect("web state").views.insert(name.to_string(), png.clone());
+                Some(png)
+            }
+            Err(_) => None,
+        }
+    };
+    match png {
+        Some(bytes) => write_response(stream, 200, "image/png", &bytes, head_only),
+        None => write_response(stream, 503, "text/plain; charset=utf-8", "视图尚未生成".as_bytes(), head_only),
+    }
+}
+
+fn set_selector(state: &Mutex<WebState>, body: &[u8]) -> Value {
+    let payload: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+    let selector = payload
+        .get("selector")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    state.lock().expect("web state").selector = selector.clone();
+    json!({ "ok": true, "selector": selector })
 }
 
 struct HttpRequest {

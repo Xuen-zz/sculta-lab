@@ -82,7 +82,7 @@ impl Timeline {
 
 pub fn review_note(inspected: bool) -> String {
     if inspected {
-        "inspect 已通过。视觉复查未能调用 VLM：当前环境没有可用的视觉模型。".to_string()
+        "inspect 已通过。四视图保存后，视觉判断由控制本软件的智能体完成。".to_string()
     } else {
         "inspect 未通过，已拒绝。未进入四视图和视觉复查。".to_string()
     }

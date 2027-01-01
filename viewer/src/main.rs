@@ -2,7 +2,6 @@ mod assembly;
 mod bridge;
 mod connectivity;
 mod faces;
-mod model;
 mod params;
 mod timeline;
 mod web;

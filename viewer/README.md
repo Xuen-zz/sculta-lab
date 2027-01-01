@@ -35,8 +35,6 @@ Phase 2：左侧滑条对应脚本顶部的数值变量。拖动后 50ms 防抖�
 
 Phase 3：脚本可写 `stack_on(lid, base)`、`align_face(pin, base, bottom, top)`、`align_axis(pin, lid, axis=z)`。桥接会先改写再调用 Sculta。计算后按网格包围盒检查未声明的漂浮壳体。可用页面上的“装配检查”和“漂浮检查”载入 `models/assembly-check/model.sculta` 与 `models/floating-check/model.sculta`。有意悬空的零件在该行写 `# floating`。钉住的引擎不接受 `intent("floating")`，桥接会在计算前去掉这一写法，并把它当作已声明。
 
-Phase 4：左侧填写提示词并点“运行自检”。若已设置语言模型环境变量，桥接会生成脚本；否则页面说明生成需要哪些变量，并继续检查当前脚本。Rust 先做 inspect，失败则拒绝这一轮。通过后页面保存前视、右视、顶视和 ISO。视觉模型可用时送出四视图和提示词并记录评语；否则记录未能调用 VLM。inspect 失败或视觉评语要求修改时，只有模型可用才改写重试一次。底部时间线可用滑条查看各轮四视图，对比上一轮，或恢复该轮脚本。
-
-语言模型读取 `SCULTA_LLM_URL`、`SCULTA_LLM_KEY`、`SCULTA_LLM_MODEL`，或 `OPENAI_API_KEY` 与 `OPENAI_MODEL`（可选 `OPENAI_BASE_URL`），或 `XAI_API_KEY` 与 `XAI_MODEL`（可选 `XAI_BASE_URL`）。视觉复查读取 `SCULTA_VLM_URL`、`SCULTA_VLM_KEY`、`SCULTA_VLM_MODEL`，或 `OPENAI_API_KEY` 与 `OPENAI_VLM_MODEL`，或 `XAI_API_KEY` 与 `XAI_VLM_MODEL`。
+Phase 4：智能体通过本机 HTTP 接口控制查看器。接口和命令见仓库根目录 [`AGENTS.md`](../AGENTS.md)。网页继续只做查看。自检由 Rust 做 inspect，失败则拒绝；通过后保存前视、右视、顶视和 ISO，供控制本软件的智能体判断。底部时间线可用滑条查看各轮四视图，对比上一轮，或恢复该轮脚本。
 
 当前路线图进行到 Phase 4，见仓库根目录 [`ROADMAP.md`](../ROADMAP.md)。

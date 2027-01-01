@@ -93,6 +93,48 @@ MCP 服务：
 - `vendor/sculta/docs/reference/language-and-formats.md`
 - `vendor/sculta/skills/sculta/SKILL.md`
 
+## 智能体控制查看器
+
+不要在查看器里再放一个模型，也不要设置或索取 API 密钥。建模由你直接调用本机 HTTP 接口完成。网页只负责显示。
+
+先在仓库根目录启动查看器，并保持进程运行：
+
+```bash
+cargo run -p sculta-viewer --release -- --web
+```
+
+默认地址是 `http://127.0.0.1:8765`。接口：
+
+| 方法 | 路径 | 作用 |
+| --- | --- | --- |
+| `GET` | `/agent/state` | 当前脚本、inspect 文本、三角面数、顶点数、漂浮壳体警告、参数、上次面拾取选择器 |
+| `GET` | `/agent/script` | 当前 `.sculta` 脚本 |
+| `GET` | `/agent/selector` | 上次面拾取选择器 |
+| `POST` | `/agent/selector` | 写入选择器。页面点选面时也会调用 |
+| `POST` | `/agent/script` | 载入或替换脚本并重新计算。JSON 用 `path`（仓库内相对路径）或 `script` |
+| `POST` | `/agent/recompute` | 按当前脚本重新计算 |
+| `POST` | `/agent/param` | 修改一个顶部数值参数并重新计算。JSON：`{"name":"w","value":148}` |
+| `POST` | `/agent/render` | 渲染前视、右视、顶视、ISO。可传 `{"views":["front","right","top","iso"]}` |
+| `GET` | `/agent/view/front.png` | 以及 `right`、`top`、`iso`。没有缓存时现场渲染 |
+
+载入复古相机、改宽度、重新计算并取四视图：
+
+```bash
+curl -s http://127.0.0.1:8765/agent/state
+curl -s -X POST http://127.0.0.1:8765/agent/script -H 'Content-Type: application/json' -d '{"path":"models/vintage-camera/model.sculta"}'
+curl -s -X POST http://127.0.0.1:8765/agent/param -H 'Content-Type: application/json' -d '{"name":"w","value":148}'
+curl -s -X POST http://127.0.0.1:8765/agent/recompute
+curl -s -X POST http://127.0.0.1:8765/agent/render -H 'Content-Type: application/json' -d '{"views":["front","right","top","iso"]}'
+curl -s -o /tmp/camera-front.png http://127.0.0.1:8765/agent/view/front.png
+curl -s -o /tmp/camera-right.png http://127.0.0.1:8765/agent/view/right.png
+curl -s -o /tmp/camera-top.png http://127.0.0.1:8765/agent/view/top.png
+curl -s -o /tmp/camera-iso.png http://127.0.0.1:8765/agent/view/iso.png
+curl -s http://127.0.0.1:8765/agent/script
+curl -s http://127.0.0.1:8765/agent/selector
+```
+
+`path` 必须是仓库内相对路径，不能包含 `..`。inspect 失败时接口返回错误，页面仍保留上一份通过的模型。改参数、替换脚本或重新计算后，`revision` 会增加，查看页会刷新。先看 inspect 文本、面数和漂浮警告，再取四视图判断外形。
+
 ## Git 策略
 
 需要版本管理，但提交的是配方，不是导出网格。
