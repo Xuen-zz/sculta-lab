@@ -2,6 +2,7 @@
 # cargo writes its artifacts next to that checkout.
 /target/
 /vendor/sculta/target/
+/logs/
 **/*.rs.bk
 
 # Modeling jobs keep recipes. Generated meshes, previews, and session logs
