@@ -1,0 +1,41 @@
+# Sculta / Rust build output. The engine lives in the vendor/sculta submodule;
+# cargo writes its artifacts next to that checkout.
+/target/
+/vendor/sculta/target/
+**/*.rs.bk
+
+# Modeling jobs keep recipes. Generated meshes, previews, and session logs
+# are rebuilt from the committed .sculta scripts.
+models/**/exports/
+models/**/preview/
+models/**/*.jsonl
+models/**/*.glb
+models/**/*.gltf
+models/**/*.stl
+models/**/*.3mf
+models/**/*.obj
+models/**/*.ply
+models/**/*.off
+models/**/*.amf
+models/**/*.step
+models/**/*.stp
+models/**/*.fbx
+models/**/*.blend
+models/**/*.usdz
+models/**/*.usda
+models/**/*.dae
+models/**/*.vox
+models/**/*.x3d
+models/**/*.wrl
+models/**/*.dxf
+models/**/*.svg
+models/**/*.png
+models/**/*.jpg
+models/**/*.jpeg
+
+# Local editor and environment noise
+.DS_Store
+.env
+.env.*
+*.swp
+*~
