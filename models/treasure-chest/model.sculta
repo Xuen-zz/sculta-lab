@@ -1,0 +1,300 @@
+# Stylized fantasy treasure chest. Millimetres, Z-up. Front lock faces -Y.
+# Lid and box are separate named parts that meet at the rim and rear hinges.
+units("mm")
+flat()
+
+# --- layout ---
+w = 560.0
+d = 340.0
+box_h = 248.0
+wall = 18.0
+lid_rise = 132.0
+hw = w / 2.0
+hd = d / 2.0
+n_arch = 14
+
+wood = (0.48, 0.28, 0.13)
+wood_dark = (0.32, 0.18, 0.08)
+iron = (0.15, 0.16, 0.18)
+iron_hi = (0.30, 0.31, 0.33)
+brass = (0.64, 0.49, 0.22)
+
+# ========== BOX ==========
+chest_box = box(w, d, box_h, z0=0)
+  | bevel(vertical, 5.0, segs=1)
+  | shell(wall, open_top=true)
+  | mat("chest_wood", color=wood, metallic=0.0, roughness=0.82)
+  | group("chest/box")
+  | flat()
+
+inner_floor = box(w - 2.0 * wall - 6.0, d - 2.0 * wall - 6.0, 5.0, at=(0.0, 0.0, wall + 2.5))
+  | mat("chest_wood_inner", color=wood_dark, metallic=0.0, roughness=0.86)
+  | group("chest/box")
+  | intent("seated")
+  | flat()
+
+# ========== LID (barrel vault, separate part) ==========
+_lid_outer = [(-hd + d * i / n_arch, box_h + lid_rise * sin(pi * i / n_arch)) for i in range(n_arch + 1)]
+chest_lid = extrude2d(_lid_outer, -hw, hw, plane="yz")
+  | mat("lid_wood", color=wood, metallic=0.0, roughness=0.80)
+  | group("chest/lid")
+  | flat()
+
+_inner_hd = hd - wall
+_inner_rise = lid_rise - wall
+_lid_inner = [(-_inner_hd + (2.0 * _inner_hd) * i / n_arch, (box_h - 4.0) + _inner_rise * sin(pi * i / n_arch)) for i in range(n_arch + 1)]
+_lid_cut = extrude2d(_lid_inner, -hw + wall, hw - wall, plane="yz")
+chest_lid = chest_lid | cut(_lid_cut)
+chest_lid = chest_lid | mat("lid_wood", color=wood, metallic=0.0, roughness=0.80)
+chest_lid = chest_lid | group("chest/lid")
+chest_lid = chest_lid | flat()
+
+# Lid lip so the vault sits on the box rim as a distinct part.
+lid_lip = box(w + 6.0, d + 6.0, 10.0, at=(0.0, 0.0, box_h + 5.0))
+  | cut(box(w - 2.0 * wall, d - 2.0 * wall, 16.0, at=(0.0, 0.0, box_h + 5.0)))
+  | mat("lid_lip", color=wood_dark, metallic=0.0, roughness=0.78)
+  | group("chest/lid")
+  | intent("seated")
+  | flat()
+
+# ========== IRON BANDS ON THE BOX ==========
+band_t = 8.0
+band_h = 28.0
+band_z1 = 58.0
+band_z2 = 188.0
+
+def box_strap(z) = (
+  box(w + 2.0 * band_t, band_t, band_h, at=(0.0, -hd - band_t / 2.0 + 0.8, z))
+  | add(box(w + 2.0 * band_t, band_t, band_h, at=(0.0, hd + band_t / 2.0 - 0.8, z)))
+  | add(box(band_t, d + 2.0 * band_t, band_h, at=(-hw - band_t / 2.0 + 0.8, 0.0, z)))
+  | add(box(band_t, d + 2.0 * band_t, band_h, at=(hw + band_t / 2.0 - 0.8, 0.0, z)))
+)
+
+box_band_lo = box_strap(band_z1)
+  | mat("iron_band", color=iron, metallic=0.86, roughness=0.40)
+  | group("chest/iron")
+  | intent("seated")
+  | flat()
+
+box_band_hi = box_strap(band_z2)
+  | mat("iron_band", color=iron, metallic=0.86, roughness=0.40)
+  | group("chest/iron")
+  | intent("seated")
+  | flat()
+
+# ========== LID STRAPS ==========
+strap_w = 30.0
+strap_x1 = -150.0
+strap_x2 = 150.0
+_strap_outer = [(-hd - 4.0 + (d + 8.0) * i / n_arch, box_h + 4.0 + (lid_rise + 9.0) * sin(pi * i / n_arch)) for i in range(n_arch + 1)]
+_strap_inner = [(-hd + 8.0 + (d - 16.0) * i / n_arch, box_h + 2.0 + (lid_rise - 5.0) * sin(pi * i / n_arch)) for i in range(n_arch + 1)]
+
+lid_strap_l = extrude2d(_strap_outer, strap_x1 - strap_w / 2.0, strap_x1 + strap_w / 2.0, plane="yz")
+  | cut(extrude2d(_strap_inner, strap_x1 - strap_w, strap_x1 + strap_w, plane="yz"))
+  | mat("iron_strap", color=iron_hi, metallic=0.88, roughness=0.36)
+  | group("chest/iron")
+  | intent("seated")
+  | flat()
+lid_strap_r = extrude2d(_strap_outer, strap_x2 - strap_w / 2.0, strap_x2 + strap_w / 2.0, plane="yz")
+  | cut(extrude2d(_strap_inner, strap_x2 - strap_w, strap_x2 + strap_w, plane="yz"))
+  | mat("iron_strap", color=iron_hi, metallic=0.88, roughness=0.36)
+  | group("chest/iron")
+  | intent("seated")
+  | flat()
+
+def strap_drop(x, y) = box(strap_w, 9.0, 92.0, at=(x, y, box_h - 36.0))
+
+lid_strap_l_front = strap_drop(strap_x1, -hd - 5.0)
+  | mat("iron_strap", color=iron_hi, metallic=0.88, roughness=0.36)
+  | group("chest/iron")
+  | intent("seated")
+  | flat()
+lid_strap_r_front = strap_drop(strap_x2, -hd - 5.0)
+  | mat("iron_strap", color=iron_hi, metallic=0.88, roughness=0.36)
+  | group("chest/iron")
+  | intent("seated")
+  | flat()
+lid_strap_l_back = strap_drop(strap_x1, hd + 5.0)
+  | mat("iron_strap", color=iron_hi, metallic=0.88, roughness=0.36)
+  | group("chest/iron")
+  | intent("seated")
+  | flat()
+lid_strap_r_back = strap_drop(strap_x2, hd + 5.0)
+  | mat("iron_strap", color=iron_hi, metallic=0.88, roughness=0.36)
+  | group("chest/iron")
+  | intent("seated")
+  | flat()
+
+# ========== CORNER BRACKETS (L plates wrapping two faces) ==========
+ct = 8.0
+cw = 52.0
+ch = 48.0
+
+def corner_l(sx, sy, z) = (
+  box(cw, ct, ch, at=(sx * (hw - cw / 2.0 + 3.0), sy * (hd + ct / 2.0 - 0.6), z))
+  | add(box(ct, cw, ch, at=(sx * (hw + ct / 2.0 - 0.6), sy * (hd - cw / 2.0 + 3.0), z)))
+)
+
+corner_fl_b = corner_l(-1.0, -1.0, 30.0)
+  | mat("iron_corner", color=iron, metallic=0.86, roughness=0.38)
+  | group("chest/iron")
+  | intent("seated")
+  | flat()
+corner_fr_b = corner_l(1.0, -1.0, 30.0)
+  | mat("iron_corner", color=iron, metallic=0.86, roughness=0.38)
+  | group("chest/iron")
+  | intent("seated")
+  | flat()
+corner_bl_b = corner_l(-1.0, 1.0, 30.0)
+  | mat("iron_corner", color=iron, metallic=0.86, roughness=0.38)
+  | group("chest/iron")
+  | intent("seated")
+  | flat()
+corner_br_b = corner_l(1.0, 1.0, 30.0)
+  | mat("iron_corner", color=iron, metallic=0.86, roughness=0.38)
+  | group("chest/iron")
+  | intent("seated")
+  | flat()
+
+corner_fl_t = corner_l(-1.0, -1.0, box_h - 30.0)
+  | mat("iron_corner", color=iron, metallic=0.86, roughness=0.38)
+  | group("chest/iron")
+  | intent("seated")
+  | flat()
+corner_fr_t = corner_l(1.0, -1.0, box_h - 30.0)
+  | mat("iron_corner", color=iron, metallic=0.86, roughness=0.38)
+  | group("chest/iron")
+  | intent("seated")
+  | flat()
+corner_bl_t = corner_l(-1.0, 1.0, box_h - 30.0)
+  | mat("iron_corner", color=iron, metallic=0.86, roughness=0.38)
+  | group("chest/iron")
+  | intent("seated")
+  | flat()
+corner_br_t = corner_l(1.0, 1.0, box_h - 30.0)
+  | mat("iron_corner", color=iron, metallic=0.86, roughness=0.38)
+  | group("chest/iron")
+  | intent("seated")
+  | flat()
+
+# ========== SIDE CARRYING RINGS ==========
+ring_z = 132.0
+ring_R = 28.0
+ring_r = 6.0
+
+ring_plate_l = box(11.0, 58.0, 42.0, at=(-hw - 6.5, 0.0, ring_z + 10.0))
+  | mat("iron_ring_plate", color=iron, metallic=0.86, roughness=0.38)
+  | group("chest/iron")
+  | intent("seated")
+  | flat()
+ring_plate_r = box(11.0, 58.0, 42.0, at=(hw + 6.5, 0.0, ring_z + 10.0))
+  | mat("iron_ring_plate", color=iron, metallic=0.86, roughness=0.38)
+  | group("chest/iron")
+  | intent("seated")
+  | flat()
+
+ring_pin_l = cyl(5.0, 18.0, segs=8, axis="x")
+  | move(-hw - 14.0, 0.0, ring_z + 22.0)
+  | mat("iron_ring_pin", color=iron_hi, metallic=0.88, roughness=0.34)
+  | group("chest/iron")
+  | intent("seated")
+  | flat()
+ring_pin_r = cyl(5.0, 18.0, segs=8, axis="x")
+  | move(hw + 14.0, 0.0, ring_z + 22.0)
+  | mat("iron_ring_pin", color=iron_hi, metallic=0.88, roughness=0.34)
+  | group("chest/iron")
+  | intent("seated")
+  | flat()
+
+ring_l = torus(ring_R, ring_r, segs=10, rings=6)
+  | rot(0.0, 90.0, 0.0)
+  | move(-hw - 22.0, 0.0, ring_z)
+  | mat("iron_ring", color=iron_hi, metallic=0.90, roughness=0.32)
+  | group("chest/iron")
+  | intent("seated")
+  | flat()
+ring_r = torus(ring_R, ring_r, segs=10, rings=6)
+  | rot(0.0, 90.0, 0.0)
+  | move(hw + 22.0, 0.0, ring_z)
+  | mat("iron_ring", color=iron_hi, metallic=0.90, roughness=0.32)
+  | group("chest/iron")
+  | intent("seated")
+  | flat()
+
+# ========== FRONT LOCK: lid hasp + box plate + keyhole ==========
+hasp = box(34.0, 8.0, 78.0, at=(0.0, -hd - 8.0, box_h + 18.0))
+  | bevel(vertical, 2.0, segs=1)
+  | mat("iron_hasp", color=iron_hi, metallic=0.88, roughness=0.34)
+  | group("chest/iron")
+  | intent("seated")
+  | flat()
+
+lock_plate = box(86.0, 11.0, 96.0, at=(0.0, -hd - 7.0, box_h - 28.0))
+  | bevel(vertical, 3.0, segs=1)
+  | mat("iron_lock", color=iron, metallic=0.88, roughness=0.34)
+  | group("chest/iron")
+  | intent("seated")
+  | flat()
+
+_kh_round = cyl(10.0, 24.0, segs=10, axis="y") | move(0.0, -hd - 7.0, box_h - 18.0)
+_kh_slot = box(8.5, 24.0, 24.0, at=(0.0, -hd - 7.0, box_h - 34.0))
+lock_plate = lock_plate | cut(_kh_round) | cut(_kh_slot)
+lock_plate = lock_plate | mat("iron_lock", color=iron, metallic=0.88, roughness=0.34)
+lock_plate = lock_plate | group("chest/iron")
+lock_plate = lock_plate | flat()
+
+key_boss = cyl(15.0, 4.5, segs=10, axis="y")
+  | move(0.0, -hd - 14.0, box_h - 18.0)
+  | cut(cyl(10.2, 10.0, segs=10, axis="y") | move(0.0, -hd - 14.0, box_h - 18.0))
+  | mat("lock_brass", color=brass, metallic=0.72, roughness=0.38)
+  | group("chest/iron")
+  | intent("seated")
+  | flat()
+
+# ========== REAR HINGES ==========
+hinge_r_mm = 12.0
+hinge_len = 84.0
+hinge_x = 148.0
+
+def hinge_set(x) = (
+  cyl(hinge_r_mm, hinge_len, segs=10, axis="x") | move(x, hd + 6.0, box_h)
+  | add(box(hinge_len - 10.0, 9.0, 40.0, at=(x, hd + 3.0, box_h - 24.0)))
+  | add(box(hinge_len - 10.0, 9.0, 32.0, at=(x, hd + 3.0, box_h + 20.0)))
+)
+
+hinge_l = hinge_set(-hinge_x)
+  | mat("iron_hinge", color=iron, metallic=0.86, roughness=0.36)
+  | group("chest/hinge")
+  | intent("seated")
+  | flat()
+hinge_r = hinge_set(hinge_x)
+  | mat("iron_hinge", color=iron, metallic=0.86, roughness=0.36)
+  | group("chest/hinge")
+  | intent("seated")
+  | flat()
+
+# ========== RIVETS ==========
+_rivet = sphere(4.2, segs=8, rings=4)
+  | mat("iron_rivet", color=iron_hi, metallic=0.90, roughness=0.30)
+  | flat()
+
+rivets_front_lo = inst(_rivet, at=[
+  (-220.0, -hd - 8.0, band_z1),
+  (-80.0, -hd - 8.0, band_z1),
+  (80.0, -hd - 8.0, band_z1),
+  (220.0, -hd - 8.0, band_z1)
+], group="chest/iron", name="rivet_flo")
+rivets_front_hi = inst(_rivet, at=[
+  (-220.0, -hd - 8.0, band_z2),
+  (-80.0, -hd - 8.0, band_z2),
+  (80.0, -hd - 8.0, band_z2),
+  (220.0, -hd - 8.0, band_z2)
+], group="chest/iron", name="rivet_fhi")
+rivets_lock = inst(_rivet, at=[
+  (-30.0, -hd - 13.0, box_h - 62.0),
+  (30.0, -hd - 13.0, box_h - 62.0),
+  (-30.0, -hd - 13.0, box_h + 8.0),
+  (30.0, -hd - 13.0, box_h + 8.0)
+], group="chest/iron", name="rivet_lock")
+
+assert grounded(chest_box, z=0)
