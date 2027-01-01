@@ -1,6 +1,6 @@
 # Sculta 模型查看器（Phase 1）
 
-这是本仓库的 Rust 桌面查看器。界面、桥接和编辑器都用 Rust 编写，不使用 JavaScript 或其他前端栈。
+这是本仓库的查看器。桥接和服务用 Rust 编写。桌面界面继续用 Rust。本地网页只作为查看器，由同一个 Rust 进程提供。
 
 ## 运行
 
@@ -13,6 +13,14 @@ cargo run -p sculta-viewer --release
 ```
 
 查看器会调用 `vendor/sculta/target/release/sculta`。也可以用环境变量 `SCULTA` 指向该二进制。
+
+本地网页查看器：
+
+```bash
+cargo run -p sculta-viewer --release -- --web
+```
+
+打开 http://127.0.0.1:8765/ 。启动时载入 `models/vintage-camera/model.sculta`。左键拖拽环绕，滚轮缩放，右键拖拽平移。可用环境变量 `SCULTA_VIEWER_ADDR` 改监听地址，默认 `127.0.0.1:8765`。
 
 ## 操作
 

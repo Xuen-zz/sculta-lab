@@ -1,6 +1,6 @@
 # Sculta 查看器路线图
 
-本仓库的查看器、本地桥接和编辑器只用 Rust 开发。不要加入 JavaScript、TypeScript 或其他前端技术栈。
+本仓库自己的代码用 Rust 编写。桥接和服务保持 Rust。本地网页可以作为查看器，由 Rust 进程在本机提供。
 
 当前只进行 **Phase 1**。Phase 2、3、4 尚未开始。
 

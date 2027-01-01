@@ -1,4 +1,5 @@
 mod bridge;
+mod web;
 
 use bridge::{evaluate, load_script, EvalErr, EvalOk};
 use std::fs;
@@ -50,6 +51,11 @@ impl Default for Status {
 }
 
 fn main() {
+    if std::env::args().any(|arg| arg == "--web") {
+        web::serve();
+        return;
+    }
+
     let window = Window::new(WindowSettings {
         title: "Sculta 模型查看器".to_string(),
         min_size: (1100, 720),
