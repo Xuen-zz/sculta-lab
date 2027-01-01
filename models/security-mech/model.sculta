@@ -1,0 +1,121 @@
+# Stylized bipedal sci-fi security mech. Millimetres, Z-up, facing -Y, A-pose.
+# Closed CSG solids. No rig, animation, or game-ready topology.
+units("mm")
+
+armor = (0.28, 0.32, 0.36)
+armor_dark = (0.16, 0.18, 0.21)
+plate = (0.42, 0.46, 0.50)
+joint = (0.12, 0.13, 0.15)
+accent = (0.78, 0.22, 0.12)
+glass = (0.18, 0.62, 0.78, 0.42)
+sole = (0.10, 0.10, 0.11)
+sensor = (0.95, 0.18, 0.10)
+
+# Stance. Neutral A-pose: feet apart, arms down and out.
+foot_x = 175
+leg_x = 155
+hip_z = 900
+knee_z = 530
+ankle_z = 158
+shoulder_x = 268
+shoulder_z = 1368
+arm_ang = 32
+upper_len = 250
+fore_len = 230
+
+# --- Feet: wide soles, tall armored boots, toe and heel blocks ---
+sole_l = box(280, 410, 32, z0=0) | move(foot_x, -24, 0) | bevel(vertical, 10, segs=2) | mat("sole", color=sole, metallic=0.18, roughness=0.72) | group("mech/feet") | intent("seated")
+sole_r = box(280, 410, 32, z0=0) | move(-foot_x, -24, 0) | bevel(vertical, 10, segs=2) | mat("sole", color=sole, metallic=0.18, roughness=0.72) | group("mech/feet") | intent("seated")
+foot_l = box(240, 346, 118, z0=24) | move(foot_x, -32, 0) | bevel(vertical, 12, segs=2) | mat("armor", color=armor, metallic=0.55, roughness=0.38) | group("mech/feet") | intent("seated")
+foot_r = box(240, 346, 118, z0=24) | move(-foot_x, -32, 0) | bevel(vertical, 12, segs=2) | mat("armor", color=armor, metallic=0.55, roughness=0.38) | group("mech/feet") | intent("seated")
+toe_l = box(222, 92, 58, z0=24) | move(foot_x, -196, 0) | bevel(vertical, 8, segs=2) | mat("plate", color=plate, metallic=0.5, roughness=0.36) | group("mech/feet") | intent("seated")
+toe_r = box(222, 92, 58, z0=24) | move(-foot_x, -196, 0) | bevel(vertical, 8, segs=2) | mat("plate", color=plate, metallic=0.5, roughness=0.36) | group("mech/feet") | intent("seated")
+heel_l = box(208, 74, 80, z0=24) | move(foot_x, 148, 0) | bevel(vertical, 8, segs=2) | mat("armor_dark", color=armor_dark, metallic=0.5, roughness=0.4) | group("mech/feet") | intent("seated")
+heel_r = box(208, 74, 80, z0=24) | move(-foot_x, 148, 0) | bevel(vertical, 8, segs=2) | mat("armor_dark", color=armor_dark, metallic=0.5, roughness=0.4) | group("mech/feet") | intent("seated")
+ankle_guard_l = box(158, 128, 50) | move(leg_x, 8, 160) | mat("plate", color=plate, metallic=0.5, roughness=0.34) | group("mech/feet") | intent("seated")
+ankle_guard_r = box(158, 128, 50) | move(-leg_x, 8, 160) | mat("plate", color=plate, metallic=0.5, roughness=0.34) | group("mech/feet") | intent("seated")
+
+# Ankles as short collars into the shins.
+ankle_l = cyl(50, 52, segs=20) | move(leg_x, 0, ankle_z) | mat("joint", color=joint, metallic=0.72, roughness=0.28) | group("mech/legs") | intent("seated")
+ankle_r = cyl(50, 52, segs=20) | move(-leg_x, 0, ankle_z) | mat("joint", color=joint, metallic=0.72, roughness=0.28) | group("mech/legs") | intent("seated")
+
+# Shins and thighs.
+shin_l = box(124, 140, 310) | bevel(vertical, 10, segs=2) | move(leg_x, 0, 348) | mat("armor", color=armor, metallic=0.55, roughness=0.38) | group("mech/legs") | intent("seated")
+shin_r = box(124, 140, 310) | bevel(vertical, 10, segs=2) | move(-leg_x, 0, 348) | mat("armor", color=armor, metallic=0.55, roughness=0.38) | group("mech/legs") | intent("seated")
+shin_plate_l = box(92, 18, 220) | move(leg_x, -68, 340) | mat("plate", color=plate, metallic=0.5, roughness=0.34) | group("mech/legs") | intent("reveal")
+shin_plate_r = box(92, 18, 220) | move(-leg_x, -68, 340) | mat("plate", color=plate, metallic=0.5, roughness=0.34) | group("mech/legs") | intent("reveal")
+
+knee_l = sphere(88, segs=24, rings=16) | move(leg_x, 0, knee_z) | mat("joint", color=joint, metallic=0.78, roughness=0.22) | group("mech/joints") | intent("seated")
+knee_r = sphere(88, segs=24, rings=16) | move(-leg_x, 0, knee_z) | mat("joint", color=joint, metallic=0.78, roughness=0.22) | group("mech/joints") | intent("seated")
+knee_ring_l = torus(78, 10, segs=24, rings=10) | move(leg_x, 0, knee_z) | mat("accent", color=accent, metallic=0.35, roughness=0.32) | group("mech/joints") | intent("reveal")
+knee_ring_r = torus(78, 10, segs=24, rings=10) | move(-leg_x, 0, knee_z) | mat("accent", color=accent, metallic=0.35, roughness=0.32) | group("mech/joints") | intent("reveal")
+
+thigh_l = box(132, 146, 268) | bevel(vertical, 12, segs=2) | move(leg_x, 4, 738) | mat("armor", color=armor, metallic=0.55, roughness=0.38) | group("mech/legs") | intent("seated")
+thigh_r = box(132, 146, 268) | bevel(vertical, 12, segs=2) | move(-leg_x, 4, 738) | mat("armor", color=armor, metallic=0.55, roughness=0.38) | group("mech/legs") | intent("seated")
+thigh_plate_l = box(96, 18, 180) | move(leg_x, -74, 750) | mat("plate", color=plate, metallic=0.5, roughness=0.34) | group("mech/legs") | intent("reveal")
+thigh_plate_r = box(96, 18, 180) | move(-leg_x, -74, 750) | mat("plate", color=plate, metallic=0.5, roughness=0.34) | group("mech/legs") | intent("reveal")
+
+hip_l = sphere(90, segs=24, rings=16) | move(leg_x, 0, hip_z) | mat("joint", color=joint, metallic=0.78, roughness=0.22) | group("mech/joints") | intent("seated")
+hip_r = sphere(90, segs=24, rings=16) | move(-leg_x, 0, hip_z) | mat("joint", color=joint, metallic=0.78, roughness=0.22) | group("mech/joints") | intent("seated")
+hip_ring_l = torus(78, 10, segs=24, rings=10) | rot(90, 0, 0) | move(leg_x, 0, hip_z) | mat("accent", color=accent, metallic=0.35, roughness=0.32) | group("mech/joints") | intent("reveal")
+hip_ring_r = torus(78, 10, segs=24, rings=10) | rot(90, 0, 0) | move(-leg_x, 0, hip_z) | mat("accent", color=accent, metallic=0.35, roughness=0.32) | group("mech/joints") | intent("reveal")
+
+# Pelvis armor between the hip spheres.
+pelvis = box(250, 200, 110) | bevel(vertical, 14, segs=2) | move(0, 0, 948) | mat("armor_dark", color=armor_dark, metallic=0.58, roughness=0.36) | group("mech/torso") | intent("seated")
+pelvis_front = box(160, 28, 70) | move(0, -108, 948) | mat("plate", color=plate, metallic=0.5, roughness=0.34) | group("mech/torso") | intent("reveal")
+
+# Armored torso with a recessed cockpit canopy.
+_chest = fillet2d([(-188, 1030, 22), (188, 1030, 22), (228, 1240, 28), (196, 1456, 22), (-196, 1456, 22), (-228, 1240, 28)], segs=6)
+_torso = extrude2d(_chest, -158, 158, plane="xz")
+_cockpit_cut = ellipsoid(128, 108, 118) | move(0, -172, 1252)
+torso = _torso | cut(_cockpit_cut) | mat("armor", color=armor, metallic=0.56, roughness=0.36) | group("mech/torso") | intent("seated")
+chest_plate = box(268, 30, 78) | move(0, -160, 1424) | mat("plate", color=plate, metallic=0.5, roughness=0.34) | group("mech/torso") | intent("reveal")
+belly_plate = box(230, 26, 64) | move(0, -160, 1074) | mat("plate", color=plate, metallic=0.5, roughness=0.34) | group("mech/torso") | intent("reveal")
+cockpit_frame = torus(116, 14, segs=28, rings=12) | rot(90, 0, 0) | scale(1.04, 1.0, 0.94) | move(0, -150, 1252) | mat("armor_dark", color=armor_dark, metallic=0.62, roughness=0.3) | group("mech/torso") | intent("reveal")
+cockpit_glass = ellipsoid(100, 42, 92) | move(0, -142, 1252) | mat("cockpit", color=glass, metallic=0.08, roughness=0.08, transmission=0.72, ior=1.48) | group("mech/torso") | intent("reveal")
+cockpit_seat = box(78, 42, 88) | move(0, -62, 1214) | mat("armor_dark", color=armor_dark, metallic=0.2, roughness=0.55) | group("mech/torso") | intent("seated")
+vent_l = box(32, 78, 96) | move(196, 24, 1284) | mat("armor_dark", color=armor_dark, metallic=0.5, roughness=0.4) | group("mech/torso") | intent("reveal")
+vent_r = box(32, 78, 96) | move(-196, 24, 1284) | mat("armor_dark", color=armor_dark, metallic=0.5, roughness=0.4) | group("mech/torso") | intent("reveal")
+
+# Compact sensor head so the silhouette reads as a standing biped.
+neck = cyl(42, 36, segs=16) | move(0, 8, 1462) | mat("joint", color=joint, metallic=0.7, roughness=0.28) | group("mech/head") | intent("seated")
+head = box(150, 130, 92) | bevel(vertical, 12, segs=2) | move(0, -6, 1524) | mat("armor", color=armor, metallic=0.56, roughness=0.34) | group("mech/head") | intent("seated")
+visor = box(112, 16, 22) | move(0, -72, 1530) | mat("sensor", color=sensor, metallic=0.15, roughness=0.22, emissive=(0.85, 0.12, 0.06), emissive_strength=1.4) | group("mech/head") | intent("reveal")
+crest = box(28, 70, 28) | move(0, 8, 1582) | mat("plate", color=plate, metallic=0.5, roughness=0.34) | group("mech/head") | intent("seated")
+antenna = cyl(5, 70, segs=10) | move(48, 28, 1604) | mat("joint", color=joint, metallic=0.7, roughness=0.3) | group("mech/head") | intent("seated")
+
+# Shoulder spheres and twin armor pads.
+shoulder_l = sphere(84, segs=24, rings=16) | move(shoulder_x, 0, shoulder_z) | mat("joint", color=joint, metallic=0.78, roughness=0.22) | group("mech/joints") | intent("seated")
+shoulder_r = sphere(84, segs=24, rings=16) | move(-shoulder_x, 0, shoulder_z) | mat("joint", color=joint, metallic=0.78, roughness=0.22) | group("mech/joints") | intent("seated")
+shoulder_ring_l = torus(74, 9, segs=22, rings=10) | rot(0, 90, 0) | move(shoulder_x, 0, shoulder_z) | mat("accent", color=accent, metallic=0.35, roughness=0.32) | group("mech/joints") | intent("reveal")
+shoulder_ring_r = torus(74, 9, segs=22, rings=10) | rot(0, 90, 0) | move(-shoulder_x, 0, shoulder_z) | mat("accent", color=accent, metallic=0.35, roughness=0.32) | group("mech/joints") | intent("reveal")
+pad_l = box(188, 210, 92) | bevel(vertical, 16, segs=2) | rot(0, -18, 0) | move(shoulder_x + 28, 4, shoulder_z + 78) | mat("plate", color=plate, metallic=0.52, roughness=0.34) | group("mech/shoulders") | intent("seated")
+pad_r = box(188, 210, 92) | bevel(vertical, 16, segs=2) | rot(0, 18, 0) | move(-(shoulder_x + 28), 4, shoulder_z + 78) | mat("plate", color=plate, metallic=0.52, roughness=0.34) | group("mech/shoulders") | intent("seated")
+pad_lip_l = box(196, 36, 28) | rot(0, -18, 0) | move(shoulder_x + 34, -108, shoulder_z + 62) | mat("armor_dark", color=armor_dark, metallic=0.55, roughness=0.36) | group("mech/shoulders") | intent("seated")
+pad_lip_r = box(196, 36, 28) | rot(0, 18, 0) | move(-(shoulder_x + 34), -108, shoulder_z + 62) | mat("armor_dark", color=armor_dark, metallic=0.55, roughness=0.36) | group("mech/shoulders") | intent("seated")
+
+# A-pose arms. Capsules hang down and out from the shoulders.
+upper_cx = shoulder_x + sin(arm_ang * pi / 180) * (upper_len / 2)
+upper_cz = shoulder_z - cos(arm_ang * pi / 180) * (upper_len / 2)
+elbow_x = shoulder_x + sin(arm_ang * pi / 180) * upper_len
+elbow_z = shoulder_z - cos(arm_ang * pi / 180) * upper_len
+fore_cx = elbow_x + sin(arm_ang * pi / 180) * (fore_len / 2)
+fore_cz = elbow_z - cos(arm_ang * pi / 180) * (fore_len / 2)
+hand_x = elbow_x + sin(arm_ang * pi / 180) * (fore_len + 42)
+hand_z = elbow_z - cos(arm_ang * pi / 180) * (fore_len + 42)
+
+upper_l = capsule(48, upper_len - 70) | rot(0, -arm_ang, 0) | move(upper_cx, 0, upper_cz) | mat("armor", color=armor, metallic=0.55, roughness=0.38) | group("mech/arms") | intent("seated")
+upper_r = capsule(48, upper_len - 70) | rot(0, arm_ang, 0) | move(-upper_cx, 0, upper_cz) | mat("armor", color=armor, metallic=0.55, roughness=0.38) | group("mech/arms") | intent("seated")
+elbow_l = sphere(62, segs=22, rings=14) | move(elbow_x, 0, elbow_z) | mat("joint", color=joint, metallic=0.78, roughness=0.22) | group("mech/joints") | intent("seated")
+elbow_r = sphere(62, segs=22, rings=14) | move(-elbow_x, 0, elbow_z) | mat("joint", color=joint, metallic=0.78, roughness=0.22) | group("mech/joints") | intent("seated")
+elbow_ring_l = torus(54, 8, segs=20, rings=10) | rot(0, 90 - arm_ang, 0) | move(elbow_x, 0, elbow_z) | mat("accent", color=accent, metallic=0.35, roughness=0.32) | group("mech/joints") | intent("reveal")
+elbow_ring_r = torus(54, 8, segs=20, rings=10) | rot(0, -(90 - arm_ang), 0) | move(-elbow_x, 0, elbow_z) | mat("accent", color=accent, metallic=0.35, roughness=0.32) | group("mech/joints") | intent("reveal")
+fore_l = capsule(42, fore_len - 64) | rot(0, -arm_ang, 0) | move(fore_cx, 0, fore_cz) | mat("armor", color=armor, metallic=0.55, roughness=0.38) | group("mech/arms") | intent("seated")
+fore_r = capsule(42, fore_len - 64) | rot(0, arm_ang, 0) | move(-fore_cx, 0, fore_cz) | mat("armor", color=armor, metallic=0.55, roughness=0.38) | group("mech/arms") | intent("seated")
+gaunt_l = box(78, 70, 92) | bevel(vertical, 8, segs=2) | rot(0, -arm_ang, 0) | move(hand_x, -6, hand_z) | mat("plate", color=plate, metallic=0.5, roughness=0.34) | group("mech/arms") | intent("seated")
+gaunt_r = box(78, 70, 92) | bevel(vertical, 8, segs=2) | rot(0, arm_ang, 0) | move(-hand_x, -6, hand_z) | mat("plate", color=plate, metallic=0.5, roughness=0.34) | group("mech/arms") | intent("seated")
+fist_l = sphere(38, segs=16, rings=10) | move(hand_x + 8, -18, hand_z - 28) | mat("joint", color=joint, metallic=0.7, roughness=0.28) | group("mech/arms") | intent("seated")
+fist_r = sphere(38, segs=16, rings=10) | move(-(hand_x + 8), -18, hand_z - 28) | mat("joint", color=joint, metallic=0.7, roughness=0.28) | group("mech/arms") | intent("seated")
+
+assert grounded(sole_l, z=0)
+assert grounded(sole_r, z=0)
