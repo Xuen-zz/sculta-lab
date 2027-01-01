@@ -36,6 +36,7 @@ pub struct Receipt {
     pub metrics: Metrics,
     pub warnings: Vec<String>,
     pub errors: Vec<BuildError>,
+    pub export_check: serde_json::Value,
 }
 
 impl Receipt {
@@ -65,6 +66,7 @@ impl Receipt {
             },
             warnings: Vec::new(),
             errors,
+            export_check: serde_json::Value::Null,
         }
     }
 }

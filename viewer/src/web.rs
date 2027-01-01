@@ -1,6 +1,8 @@
 use crate::bridge::{evaluate, load_script, prepare_script, repo_root, EvalErr, EvalOk};
+use crate::export_check::{export_check, part_tree};
 use crate::faces::face_map;
 use crate::params::{merge_ranges, params_json, parse_top_params, set_param, Param};
+use crate::update::update_from_github;
 use crate::bridge::render_view;
 use crate::timeline::{decode_png_data_url, review_note, round_json, Round, Timeline};
 use std::collections::HashMap;
@@ -13,10 +15,6 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 const DEFAULT_ADDR: &str = "127.0.0.1:8765";
-const CAMERA_SCRIPT: &str = "models/vintage-camera/model.sculta";
-const BICYCLE_SCRIPT: &str = "models/vintage-bicycle/model.sculta";
-const ASSEMBLY_SCRIPT: &str = "models/assembly-check/model.sculta";
-const FLOATING_SCRIPT: &str = "models/floating-check/model.sculta";
 const MAX_BODY: usize = 16_000_000;
 
 struct WebState {
@@ -30,17 +28,18 @@ struct WebState {
     selector: String,
     revision: u64,
     views: HashMap<String, Vec<u8>>,
+    failed_script: String,
 }
 
 pub fn serve() {
     let addr = std::env::var("SCULTA_VIEWER_ADDR").unwrap_or_else(|_| DEFAULT_ADDR.to_string());
-    let state = Arc::new(Mutex::new(load_named("复古相机", CAMERA_SCRIPT)));
+    let state = Arc::new(Mutex::new(empty_state()));
     let timeline = Arc::new(Mutex::new(Timeline::default()));
     let listener = TcpListener::bind(&addr).unwrap_or_else(|err| {
         panic!("无法在 {addr} 启动本地查看页：{err}");
     });
     println!("Sculta 本地查看页：http://{addr}/");
-    println!("已载入脚本：{CAMERA_SCRIPT}");
+    println!("尚未载入模型，等待选择脚本或 GLB。");
 
     for incoming in listener.incoming() {
         match incoming {
@@ -55,6 +54,30 @@ pub fn serve() {
             }
             Err(err) => eprintln!("接受连接失败：{err}"),
         }
+    }
+}
+
+fn empty_state() -> WebState {
+    WebState {
+        name: String::new(),
+        script_path: String::new(),
+        script: String::new(),
+        glb: Vec::new(),
+        status: json!({
+            "ok": true,
+            "empty": true,
+            "name": "",
+            "script_path": "",
+            "script": "",
+            "params": [],
+            "warnings": [],
+        }),
+        faces: json!({ "count": 0, "faces": [] }),
+        param_baseline: Vec::new(),
+        selector: String::new(),
+        revision: 1,
+        views: HashMap::new(),
+        failed_script: String::new(),
     }
 }
 
@@ -77,6 +100,7 @@ fn load_named(name: &str, relative: &str) -> WebState {
             selector: String::new(),
             revision: 1,
             views: HashMap::new(),
+            failed_script: String::new(),
         },
     }
 }
@@ -103,11 +127,13 @@ fn evaluate_script_with_baseline(
             inspect_text,
             parts,
             warnings,
-            unit: _,
+            unit,
         }) => {
             let faces = face_map(&glb, &parts).unwrap_or_else(|err| {
                 json!({ "count": 0, "faces": [], "error": err })
             });
+            let check = export_check(&glb, triangles);
+            let tree = part_tree(&glb);
             WebState {
                 name: name.to_string(),
                 script_path: relative.to_string(),
@@ -115,6 +141,7 @@ fn evaluate_script_with_baseline(
                 glb,
                 status: json!({
                     "ok": true,
+                    "empty": false,
                     "name": name,
                     "script_path": relative,
                     "script": script,
@@ -125,15 +152,21 @@ fn evaluate_script_with_baseline(
                     "params": params_json(&params),
                     "face_count": faces.get("count").cloned().unwrap_or(json!(0)),
                     "warnings": warnings,
+                    "unit": unit,
+                    "export_check": check,
+                    "part_tree": tree,
                 }),
                 faces,
                 param_baseline,
                 selector: String::new(),
                 revision: 0,
                 views: HashMap::new(),
+                failed_script: String::new(),
             }
         }
-        Err(EvalErr { engine_ms, message }) => WebState {
+        Err(EvalErr { engine_ms, message }) => {
+            let location = parse_error_location(&message);
+            WebState {
             name: name.to_string(),
             script_path: relative.to_string(),
             script: script.clone(),
@@ -145,6 +178,9 @@ fn evaluate_script_with_baseline(
                 "script": script,
                 "engine_ms": engine_ms,
                 "error": message,
+                "line": location.0,
+                "column": location.1,
+                "reason": location.2,
                 "params": params_json(&params),
             }),
             faces: json!({ "count": 0, "faces": [] }),
@@ -152,6 +188,8 @@ fn evaluate_script_with_baseline(
             selector: String::new(),
             revision: 0,
             views: HashMap::new(),
+            failed_script: script,
+        }
         },
     }
 }
@@ -203,6 +241,26 @@ fn handle_client(
         }
         ("GET" | "HEAD", "/favicon.ico") => {
             write_response(&mut stream, 204, "image/x-icon", b"", head_only)
+        }
+        ("GET" | "HEAD", "/models.json") => {
+            let body = serde_json::to_vec(&list_models()).unwrap_or_else(|_| b"{}".to_vec());
+            write_response(
+                &mut stream,
+                200,
+                "application/json; charset=utf-8",
+                &body,
+                head_only,
+            )
+        }
+        ("POST", "/update") => {
+            let next = update_from_github();
+            let code = if next.get("ok").and_then(Value::as_bool) == Some(true) {
+                200
+            } else {
+                400
+            };
+            let body = serde_json::to_vec(&next).unwrap_or_else(|_| b"{}".to_vec());
+            write_response(&mut stream, code, "application/json; charset=utf-8", &body, false)
         }
         ("GET" | "HEAD", "/status.json") => {
             let body = {
@@ -582,22 +640,25 @@ fn recompute_from_body(state: &Mutex<WebState>, body: &[u8]) -> Value {
         )
     };
 
-    let loaded = if let Some(model) = payload.get("model").and_then(Value::as_str) {
-        match model {
-            "camera" => load_named("复古相机", CAMERA_SCRIPT),
-            "bicycle" => load_named("复古自行车", BICYCLE_SCRIPT),
-            "assembly" => load_named("装配检查", ASSEMBLY_SCRIPT),
-            "floating" => load_named("漂浮检查", FLOATING_SCRIPT),
-            other => {
-                return json!({ "ok": false, "error": format!("未知模型 {other}") });
-            }
+    let loaded = if let Some(relative) = payload.get("path").and_then(Value::as_str) {
+        if relative.contains("..") || relative.starts_with('/') {
+            return json!({ "ok": false, "error": "脚本路径必须是仓库内的相对路径" });
         }
+        let label = relative
+            .rsplit('/')
+            .nth(1)
+            .or_else(|| relative.rsplit('/').next())
+            .unwrap_or(relative);
+        load_named(label, relative)
     } else {
         let mut next_script = payload
             .get("script")
             .and_then(Value::as_str)
             .map(str::to_string)
             .unwrap_or(script);
+        if next_script.trim().is_empty() {
+            return json!({ "ok": false, "error": "请先选择一个模型脚本" });
+        }
         if let Some(set) = payload.get("set").and_then(Value::as_object) {
             for (key, value) in set {
                 let Some(number) = value.as_f64() else {
@@ -609,17 +670,31 @@ fn recompute_from_body(state: &Mutex<WebState>, body: &[u8]) -> Value {
                 }
             }
         }
-        let keep_baseline = payload.get("script").is_none();
+        let next_name = payload
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or(&name)
+            .to_string();
+        let next_path = payload
+            .get("script_path")
+            .and_then(Value::as_str)
+            .unwrap_or(&path)
+            .to_string();
+        let keep_baseline = payload.get("script").is_none() && payload.get("path").is_none();
         evaluate_script_with_baseline(
-            &name,
-            &path,
+            &next_name,
+            &next_path,
             next_script,
             if keep_baseline { Some(baseline) } else { None },
         )
     };
 
-    store_state(state, loaded);
-    status_with_revision(&state.lock().expect("web state"))
+    let ok = loaded.status.get("ok").and_then(Value::as_bool) == Some(true);
+    if ok {
+        store_state(state, loaded);
+        return status_with_revision(&state.lock().expect("web state"));
+    }
+    keep_last_good(state, loaded)
 }
 
 fn store_state(state: &Mutex<WebState>, mut loaded: WebState) {
@@ -628,13 +703,135 @@ fn store_state(state: &Mutex<WebState>, mut loaded: WebState) {
     *guard = loaded;
 }
 
+fn keep_last_good(state: &Mutex<WebState>, failed: WebState) -> Value {
+    let mut guard = state.lock().expect("web state");
+    let error = status_error(&failed);
+    let location = parse_error_location(&error);
+    let part = match_part_name(&error, &guard.status);
+    if guard.glb.is_empty() {
+        let mut status = failed.status.clone();
+        if let Some(object) = status.as_object_mut() {
+            object.insert("kept".to_string(), json!(false));
+            object.insert("line".to_string(), json!(location.0));
+            object.insert("column".to_string(), json!(location.1));
+            object.insert("reason".to_string(), json!(location.2));
+            object.insert("part".to_string(), json!(part));
+        }
+        return status;
+    }
+    guard.failed_script = failed.script.clone();
+    let kept_revision = guard.revision;
+    let mut status = guard.status.clone();
+    if let Some(object) = status.as_object_mut() {
+        object.insert("ok".to_string(), json!(false));
+        object.insert("kept".to_string(), json!(true));
+        object.insert("kept_revision".to_string(), json!(kept_revision));
+        object.insert("error".to_string(), json!(error));
+        object.insert("line".to_string(), json!(location.0));
+        object.insert("column".to_string(), json!(location.1));
+        object.insert("reason".to_string(), json!(location.2.clone()));
+        object.insert("part".to_string(), json!(part));
+        object.insert("script".to_string(), json!(failed.script));
+        object.insert(
+            "error_note".to_string(),
+            json!("视口仍是上一次通过的模型。"),
+        );
+        object.insert("revision".to_string(), json!(guard.revision));
+        object.insert("selector".to_string(), json!(guard.selector));
+    }
+    status
+}
+
 fn status_with_revision(state: &WebState) -> Value {
     let mut status = state.status.clone();
     if let Some(object) = status.as_object_mut() {
         object.insert("revision".to_string(), json!(state.revision));
         object.insert("selector".to_string(), json!(state.selector));
+        if !state.failed_script.is_empty() {
+            object.insert("failed_script".to_string(), json!(state.failed_script));
+        }
     }
     status
+}
+
+fn parse_error_location(message: &str) -> (Option<u64>, Option<u64>, String) {
+    let mut line = None;
+    let mut column = None;
+    let lower = message;
+    if let Some(idx) = lower.find("line ") {
+        let rest = &lower[idx + 5..];
+        let digits: String = rest.chars().take_while(|ch| ch.is_ascii_digit()).collect();
+        line = digits.parse().ok();
+        if let Some(col_idx) = rest.find("column ") {
+            let col_rest = &rest[col_idx + 7..];
+            let col_digits: String = col_rest.chars().take_while(|ch| ch.is_ascii_digit()).collect();
+            column = col_digits.parse().ok();
+        }
+    }
+    let reason = message
+        .split_once(':')
+        .map(|(_, rest)| rest.trim().to_string())
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(|| message.trim().to_string());
+    (line, column, reason)
+}
+
+fn match_part_name(message: &str, status: &Value) -> Option<String> {
+    let nodes = status.pointer("/part_tree/nodes").and_then(Value::as_array)?;
+    let mut names = Vec::new();
+    collect_tree_names(nodes, &mut names);
+    names.sort_by_key(|name| std::cmp::Reverse(name.len()));
+    names.into_iter().find(|name| !name.is_empty() && message.contains(name))
+}
+
+fn collect_tree_names(nodes: &[Value], names: &mut Vec<String>) {
+    for node in nodes {
+        if let Some(name) = node.get("name").and_then(Value::as_str) {
+            names.push(name.to_string());
+        }
+        if let Some(children) = node.get("children").and_then(Value::as_array) {
+            collect_tree_names(children, names);
+        }
+    }
+}
+
+fn list_models() -> Value {
+    let root = repo_root().join("models");
+    let mut models = Vec::new();
+    collect_scripts(&root, &root, &mut models);
+    models.sort_by(|a, b| {
+        a.get("path")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .cmp(b.get("path").and_then(Value::as_str).unwrap_or(""))
+    });
+    json!({ "models": models })
+}
+
+fn collect_scripts(root: &Path, dir: &Path, models: &mut Vec<Value>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_scripts(root, &path, models);
+            continue;
+        }
+        if path.extension().and_then(|ext| ext.to_str()) != Some("sculta") {
+            continue;
+        }
+        let Ok(relative) = path.strip_prefix(repo_root()) else {
+            continue;
+        };
+        let relative = relative.to_string_lossy().replace('\\', "/");
+        let label = relative
+            .strip_prefix("models/")
+            .unwrap_or(&relative)
+            .to_string();
+        models.push(json!({ "path": relative, "name": label }));
+    }
+    let _ = root;
 }
 
 fn agent_state(state: &WebState) -> Value {
@@ -651,6 +848,14 @@ fn agent_state(state: &WebState) -> Value {
         "params": state.status.get("params").cloned().unwrap_or(json!([])),
         "selector": state.selector,
         "error": state.status.get("error").cloned().unwrap_or(Value::Null),
+        "unit": state.status.get("unit").cloned().unwrap_or(Value::Null),
+        "part_tree": state.status.get("part_tree").cloned().unwrap_or(json!({ "nodes": [] })),
+        "export_check": state.status.get("export_check").cloned().unwrap_or(Value::Null),
+        "kept": state.status.get("kept").cloned().unwrap_or(json!(false)),
+        "line": state.status.get("line").cloned().unwrap_or(Value::Null),
+        "column": state.status.get("column").cloned().unwrap_or(Value::Null),
+        "part": state.status.get("part").cloned().unwrap_or(Value::Null),
+        "failed_script": if state.failed_script.is_empty() { Value::Null } else { json!(state.failed_script) },
         "views": {
             "front": "/agent/view/front.png",
             "right": "/agent/view/right.png",
@@ -688,13 +893,13 @@ fn agent_load_script(state: &Mutex<WebState>, body: &[u8]) -> Value {
     };
     let loaded = evaluate_script(&name, &path, script);
     let ok = loaded.status.get("ok").and_then(Value::as_bool) == Some(true);
-    let error = status_error(&loaded);
     if ok {
         store_state(state, loaded);
         let status = state.lock().expect("web state").status.clone();
         return agent_reply(state, status);
     }
-    agent_reply(state, json!({ "ok": false, "error": error }))
+    let status = keep_last_good(state, loaded);
+    agent_reply(state, status)
 }
 
 fn agent_set_param(state: &Mutex<WebState>, body: &[u8]) -> Value {

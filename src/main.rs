@@ -1,6 +1,7 @@
 mod build;
 mod engine;
 mod error;
+mod export_check;
 mod geometry;
 mod glb;
 mod mcp;

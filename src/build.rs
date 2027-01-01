@@ -415,6 +415,11 @@ pub fn execute(req: &BuildRequest) -> Receipt {
             .unwrap_or_else(|| Receipt::failed(run_id.clone(), 0, Vec::new()).metrics),
         warnings,
         errors,
+        export_check: if run_glb.is_file() {
+            crate::export_check::from_glb_path(&run_glb, metrics_triangles)
+        } else {
+            serde_json::Value::Null
+        },
     };
     write_receipt(&run_dir, &receipt);
     let _ = std::fs::write(

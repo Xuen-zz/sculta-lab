@@ -26,8 +26,7 @@ pub struct EvalErr {
 
 fn looks_like_lab_root(path: &Path) -> bool {
     path.join("vendor/SCULTA_PIN.md").is_file()
-        || (path.join("viewer/web/index.html").is_file()
-            && path.join("models/vintage-camera/model.sculta").is_file())
+        || (path.join("viewer/web/index.html").is_file() && path.join("models").is_dir())
 }
 
 fn compile_time_repo_root() -> PathBuf {

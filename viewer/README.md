@@ -18,14 +18,19 @@ cargo run -p sculta-viewer --release
 
 服务会调用 `vendor/sculta/target/release/sculta` 做 inspect、面映射和智能体四视图。也可以用环境变量 `SCULTA` 指向该二进制。浏览器从 `/sculta.wasm` 加载 `vendor/sculta/target/wasm32-unknown-unknown/wasm-release/sculta_wasm.wasm`。
 
-打开 http://127.0.0.1:8765/ 。启动时载入 `models/vintage-camera/model.sculta`。左键拖拽环绕，滚轮缩放，右键拖拽平移。可用环境变量 `SCULTA_VIEWER_ADDR` 改监听地址，默认 `127.0.0.1:8765`。
+打开 http://127.0.0.1:8765/ 。启动时不自动载入演示模型，由用户选择 `models/` 里的脚本、本地 `.sculta` 或 `.glb`。左键拖拽环绕，滚轮缩放，右键拖拽平移。可用环境变量 `SCULTA_VIEWER_ADDR` 改监听地址，默认 `127.0.0.1:8765`。
 
 Phase 2：左侧滑条对应脚本顶部的数值变量。拖动后 50ms 防抖，再由服务重新计算，页面再用浏览器里的 WASM 导出场景。单击视口中的面会高亮，右侧显示选择器，例如 `top_plate.top`，并可复制。
 
 ## 操作
 
 - 左侧编辑 `.sculta` 脚本，Ctrl+S 重新计算
-- 可载入复古相机或复古自行车脚本
+- 从列表打开 `models/` 中的脚本，或选择本地 `.sculta` / `.glb`
+- 参数注释 `# param label="宽度" unit=mm min=80 max=200 step=1 group="外形"` 会生成分组滑条
+- 零件树可选中、高亮、显示局部轴，并暂时隐藏其他零件
+- 重新计算失败时保留上一次通过的模型，并跳到引擎给出的行
+- 导出检查从最终 GLB 读回尺寸、朝向、枢轴、层级、材质、UV、三角面和动画剪辑
+- 更新会拉取 GitHub 仓库的最新 `v*` 标签，刷新查看器页面和仓库模型，并保留用户自己的模型目录
 - 视口：左键拖拽环绕，滚轮缩放，右键拖拽平移
 - 前视 / 右视 / 顶视 / ISO，适配窗口
 - 渲染模式：PBR 实体、线框、法线

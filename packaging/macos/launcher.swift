@@ -96,10 +96,36 @@ final class LabApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         let srcStamp = try? String(contentsOfFile: stampSrc, encoding: .utf8)
         let dstStamp = try? String(contentsOfFile: stampDst, encoding: .utf8)
         if srcStamp == nil || srcStamp != dstStamp {
+            let preserved = support + "/preserved-models"
+            try? FileManager.default.removeItem(atPath: preserved)
+            let existingModels = work + "/models"
+            if FileManager.default.fileExists(atPath: existingModels) {
+                try? FileManager.default.copyItem(atPath: existingModels, toPath: preserved)
+            }
             try? FileManager.default.removeItem(atPath: work)
             try FileManager.default.copyItem(atPath: bundleLab, toPath: work)
+            try restoreUserModels(from: preserved, into: work + "/models", packaged: bundleLab + "/models")
+            try? FileManager.default.removeItem(atPath: preserved)
         }
         return work
+    }
+
+    private func restoreUserModels(from preserved: String, into models: String, packaged: String) throws {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: preserved) else { return }
+        try fm.createDirectory(atPath: models, withIntermediateDirectories: true)
+        let names = (try? fm.contentsOfDirectory(atPath: preserved)) ?? []
+        for name in names {
+            let source = preserved + "/" + name
+            let destination = models + "/" + name
+            let packagedPath = packaged + "/" + name
+            if !fm.fileExists(atPath: packagedPath) {
+                if fm.fileExists(atPath: destination) {
+                    try? fm.removeItem(atPath: destination)
+                }
+                try fm.copyItem(atPath: source, toPath: destination)
+            }
+        }
     }
 
     private func startViewer(work: String, environment: [String: String]) throws {
