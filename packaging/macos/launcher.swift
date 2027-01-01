@@ -1,6 +1,5 @@
 import Cocoa
 import Foundation
-import UniformTypeIdentifiers
 import WebKit
 
 final class LabApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
@@ -219,17 +218,9 @@ final class LabApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         panel.canChooseFiles = true
         panel.canChooseDirectories = parameters.allowsDirectories
         panel.allowsMultipleSelection = parameters.allowsMultipleSelection
-        panel.allowsOtherFileTypes = false
+        panel.allowsOtherFileTypes = true
         if parameters.allowsDirectories {
             panel.canChooseFiles = false
-        } else {
-            var types: [UTType] = [.plainText]
-            for ext in ["sculta", "glb", "gltf"] {
-                if let type = UTType(filenameExtension: ext) {
-                    types.append(type)
-                }
-            }
-            panel.allowedContentTypes = types
         }
         panel.begin { response in
             completionHandler(response == .OK ? panel.urls : nil)
