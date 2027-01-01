@@ -31,6 +31,7 @@ pub struct Receipt {
     pub ok: bool,
     pub run_id: String,
     pub timing_ms: u64,
+    pub unit: String,
     pub artifacts: Artifacts,
     pub metrics: Metrics,
     pub warnings: Vec<String>,
@@ -43,6 +44,7 @@ impl Receipt {
             ok: false,
             run_id,
             timing_ms,
+            unit: "m".into(),
             artifacts: Artifacts {
                 glb: None,
                 preview: None,

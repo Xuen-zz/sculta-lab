@@ -1,4 +1,4 @@
-use crate::engine::{self, display_path};
+use crate::engine;
 use crate::error::{collect_engine_errors, BuildError};
 use crate::geometry::{self, GeometryReport};
 use crate::glb;
@@ -66,8 +66,11 @@ impl Category {
         }
     }
 
-    fn warn_if_pivot_off(self) -> bool {
-        matches!(self, Self::Weapon | Self::Prop | Self::Mech | Self::Vehicle)
+    fn uses_bottom_center_pivot(self) -> bool {
+        matches!(
+            self,
+            Self::ModularEnv | Self::Prop | Self::Mech | Self::Vehicle | Self::Architecture
+        )
     }
 }
 
@@ -280,7 +283,8 @@ pub fn execute(req: &BuildRequest) -> Receipt {
     let mut metrics_vertices = 0u64;
     let mut watertight = false;
     let mut geom: Option<GeometryReport> = None;
-    let meters = meters_per_unit(&script_text, eval_json.as_ref());
+    let unit = script_unit(&script_text, eval_json.as_ref());
+    let meters = unit_to_meters(&unit);
     if let Some(info) = eval_json.as_ref() {
         let (tris, verts, wt) = eval_part_totals(info);
         metrics_triangles = tris;
@@ -339,18 +343,27 @@ pub fn execute(req: &BuildRequest) -> Receipt {
                 "connected_components is {} (expected 1 unless allow_multi_part is true)",
                 report.connected_components
             );
-            // Chosen rule: unless allow_multi_part is true, a disconnected
-            // assembly is a warning. The build can still succeed so the agent
-            // can inspect the four-view and close the gaps.
-            if !req.allow_multi_part {
+            if req.allow_multi_part {
                 warnings.push(msg);
+            } else {
+                errors.push(BuildError {
+                    line: None,
+                    column: None,
+                    reason: msg,
+                });
             }
         }
-        if !report.floating_parts.is_empty() && !req.allow_multi_part {
-            warnings.push(format!(
-                "floating_parts: {}",
-                report.floating_parts.join(", ")
-            ));
+        if !report.floating_parts.is_empty() {
+            let msg = format!("floating_parts: {}", report.floating_parts.join(", "));
+            if req.allow_multi_part {
+                warnings.push(msg);
+            } else {
+                errors.push(BuildError {
+                    line: None,
+                    column: None,
+                    reason: msg,
+                });
+            }
         }
     }
 
@@ -374,10 +387,11 @@ pub fn execute(req: &BuildRequest) -> Receipt {
         ok,
         run_id: run_id.clone(),
         timing_ms: started.elapsed().as_millis() as u64,
+        unit: unit.clone(),
         artifacts: Artifacts {
-            glb: run_glb.is_file().then(|| display_path(&run_glb)),
-            preview: run_preview.is_file().then(|| display_path(&run_preview)),
-            script: Some(display_path(&run_script)),
+            glb: run_glb.is_file().then(|| "model.glb".to_string()),
+            preview: run_preview.is_file().then(|| "four_view.png".to_string()),
+            script: run_script.is_file().then(|| "script.txt".to_string()),
         },
         metrics: geom
             .as_ref()
@@ -418,7 +432,7 @@ fn finish_fail(
     reason: String,
     script_text: Option<String>,
 ) -> Receipt {
-    if let Some(text) = script_text {
+    if let Some(text) = &script_text {
         let _ = std::fs::write(run_dir.join("script.txt"), text);
     }
     let mut receipt = Receipt::failed(
@@ -431,7 +445,10 @@ fn finish_fail(
         }],
     );
     if run_dir.join("script.txt").is_file() {
-        receipt.artifacts.script = Some(display_path(&run_dir.join("script.txt")));
+        receipt.artifacts.script = Some("script.txt".to_string());
+    }
+    if let Some(text) = script_text {
+        receipt.unit = script_unit(&text, None);
     }
     write_receipt(run_dir, &receipt);
     let _ = ensure_dir(&req.out_dir);
@@ -470,12 +487,26 @@ fn engine_warnings(json: Option<&Value>, stderr: &str) -> Vec<String> {
     warnings
 }
 
-fn meters_per_unit(script: &str, eval_json: Option<&Value>) -> f64 {
+fn script_unit(script: &str, eval_json: Option<&Value>) -> String {
     if let Some(unit) = eval_json
         .and_then(|v| v.get("unit"))
         .and_then(|v| v.as_str())
     {
-        return unit_to_meters(unit);
+        return unit.to_string();
+    }
+    if let Some(text) = eval_json
+        .and_then(|v| v.get("text"))
+        .and_then(|v| v.as_str())
+    {
+        if let Some(unit) = text.split("unit=").nth(1) {
+            let unit = unit
+                .split(|c: char| !c.is_ascii_alphabetic())
+                .next()
+                .unwrap_or("");
+            if !unit.is_empty() {
+                return unit.to_string();
+            }
+        }
     }
     for line in script.lines() {
         let t = line.trim();
@@ -487,10 +518,10 @@ fn meters_per_unit(script: &str, eval_json: Option<&Value>) -> f64 {
                 .split(|c| c == '"' || c == '\'' || c == ')')
                 .next()
                 .unwrap_or("m");
-            return unit_to_meters(unit);
+            return unit.to_string();
         }
     }
-    1.0
+    "m".into()
 }
 
 fn unit_to_meters(unit: &str) -> f64 {
@@ -563,7 +594,11 @@ fn apply_category(
             category.as_str()
         ));
     }
-    if category.warn_if_pivot_off() && !report.pivot_at_bottom_center {
+    if category == Category::Weapon {
+        if !report.weapon_pivot_ok {
+            warnings.push(report.weapon_pivot_note.clone());
+        }
+    } else if category.uses_bottom_center_pivot() && !report.pivot_at_bottom_center {
         warnings.push(format!(
             "category {} expects the pivot at the bottom centre (min Z near 0, XY centre near origin)",
             category.as_str()

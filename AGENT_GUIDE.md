@@ -16,9 +16,11 @@ Verified against the pinned engine `36d0cfe89252ebdfd3bd8918f3783af2e897d275`:
 | Back | `+Y` |
 | Left / right | `-X` / `+X` |
 | Default units | metres. This repository's game recipes declare `units("mm")`. |
-| GLB export | glTF Y-up, vertices scaled to metres. The build receipt converts bounds back to the scene frame and the script units. |
+| GLB export | glTF Y-up, vertices scaled to metres. The build receipt converts bounds back to the scene frame and reports them in the script unit. |
 
-Put the asset on the ground when the category expects a bottom-centre pivot: lowest point near `Z = 0`, and the XY centre near the origin.
+Receipt `bbox` values use the script unit named in the JSON `unit` field. The SMG recipe declares `units("mm")`, so its receipt uses millimetres. A script with no `units(...)` call uses metres.
+
+Props, modular environments, mechs, vehicles, and architecture use a bottom-centre pivot: lowest point near `Z = 0`, and the XY centre near the origin. A weapon does not use that pivot. Its primary grip centre sits at the origin, and the barrel runs along the front axis, `-Y`.
 
 ## Build command
 
@@ -65,7 +67,11 @@ The upstream `sculta-mcp` binary is unchanged and still exposes `eval`, `inspect
 
 ## JSON receipt
 
-Fields: `ok`, `run_id`, `timing_ms`, `artifacts` (`glb`, `preview`, `script`), `metrics` (`triangles`, `vertices`, `bbox.min`, `bbox.max`, `bbox.size`, `pivot_at_bottom_center`, `watertight`, `connected_components`, `floating_parts`), `warnings`, `errors`.
+Fields: `ok`, `run_id`, `timing_ms`, `unit`, `artifacts` (`glb`, `preview`, `script`), `metrics` (`triangles`, `vertices`, `bbox.min`, `bbox.max`, `bbox.size`, `pivot_at_bottom_center`, `watertight`, `connected_components`, `floating_parts`), `warnings`, `errors`.
+
+`unit` is the script unit, such as `mm` or `m`. `bbox` is in that unit, in the Sculta scene frame: right-handed, Z up, front `-Y`.
+
+`artifacts` paths are relative to the run directory `logs/runs/<run_id>/`: `model.glb`, `four_view.png`, and `script.txt`.
 
 Each error has `line`, `column`, and `reason`. Sculta 0.6.0 reports script failures as `line N: reason` and does not include a column. The receipt copies the line when the engine provides it and leaves `column` null. It does not invent a location.
 
@@ -81,20 +87,22 @@ Each error has `line`, `column`, and `reason`. Sculta 0.6.0 reports script failu
 
 Boxes that overlap can count as connected even when the surfaces themselves miss. The check sees the evaluated mesh bounds, and it does not replace a visual inspection of the four-view.
 
-Chosen multi-part rule: unless `allow_multi_part` is true, `connected_components` other than 1, and any `floating_parts`, are **warnings**. The build can still return `ok: true` so the agent can look at the preview and close the gaps. Pass `allow_multi_part: true` when the asset is meant to stay in separate pieces.
+Unless `allow_multi_part` is true, `connected_components` other than 1, or any `floating_parts`, makes `ok` false. The run still writes the GLB, four-view, and receipt so the agent can inspect the gap. Pass `allow_multi_part: true` when the asset is meant to stay in separate pieces.
 
 ## Category thresholds
 
-These are the thresholds the wrapper actually applies. Triangle limits are hard failures. Size, pivot, and watertight mismatches are warnings, except a non-watertight mesh, which also fails the build.
+These are the thresholds the wrapper actually applies. Triangle limits are hard failures. Size and pivot mismatches are warnings, except a non-watertight mesh, which also fails the build. A disconnected assembly is a hard failure unless `allow_multi_part` is true.
 
-| Category | Max triangles | Warn if bbox diagonal exceeds | Warn if pivot is not bottom-centre |
+| Category | Max triangles | Warn if bbox diagonal exceeds | Pivot check |
 | --- | ---: | ---: | --- |
-| `weapon` | 80,000 | 2,000 mm | yes |
-| `prop` | 50,000 | 1,500 mm | yes |
-| `modular_env` | 120,000 | 8,000 mm | no |
-| `mech` | 150,000 | 4,000 mm | yes |
-| `vehicle` | 150,000 | 12,000 mm | yes |
-| `architecture` | 200,000 | 50,000 mm | no |
+| `weapon` | 80,000 | 2,000 mm | primary grip centre at the origin, barrel along `-Y` |
+| `prop` | 50,000 | 1,500 mm | bottom centre |
+| `modular_env` | 120,000 | 8,000 mm | bottom centre |
+| `mech` | 150,000 | 4,000 mm | bottom centre |
+| `vehicle` | 150,000 | 12,000 mm | bottom centre |
+| `architecture` | 200,000 | 50,000 mm | bottom centre |
+
+A weapon is not warned for missing a bottom-centre pivot. `metrics.pivot_at_bottom_center` still reports that geometric fact.
 
 Every category expects a watertight solid.
 

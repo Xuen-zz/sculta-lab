@@ -150,7 +150,11 @@ fn call_tool(params: Value, root: &PathBuf) -> Result<Value, Value> {
     let receipt = execute(&req);
     let text = serde_json::to_string_pretty(&receipt).unwrap_or_else(|_| "{}".into());
     let mut content = vec![json!({ "type": "text", "text": text })];
-    if let Some(preview) = &receipt.artifacts.preview {
+    if receipt.artifacts.preview.is_some() {
+        let preview = crate::paths::repo_root()
+            .join("logs/runs")
+            .join(&receipt.run_id)
+            .join("four_view.png");
         if let Ok(bytes) = std::fs::read(preview) {
             content.push(json!({
                 "type": "image",

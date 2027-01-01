@@ -1,5 +1,5 @@
 use crate::paths::sculta_bin;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
 
 pub struct EngineRun {
@@ -57,11 +57,4 @@ pub fn parse_json_stdout(stdout: &[u8]) -> Option<serde_json::Value> {
             .rev()
             .find_map(|line| serde_json::from_str(line.trim()).ok())
     })
-}
-
-pub fn display_path(path: &Path) -> String {
-    path.canonicalize()
-        .unwrap_or_else(|_| PathBuf::from(path))
-        .display()
-        .to_string()
 }

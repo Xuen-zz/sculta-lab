@@ -8,6 +8,8 @@ pub struct GeometryReport {
     pub vertices: u64,
     pub bbox: BBox,
     pub pivot_at_bottom_center: bool,
+    pub weapon_pivot_ok: bool,
+    pub weapon_pivot_note: String,
     pub connected_components: u32,
     pub floating_parts: Vec<String>,
 }
@@ -34,6 +36,7 @@ pub fn analyze(scene: &SceneMesh, contact_tol: f64) -> GeometryReport {
     let size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
     let bbox = BBox { min, max, size };
     let pivot = pivot_at_bottom_center(&bbox, contact_tol);
+    let (weapon_pivot_ok, weapon_pivot_note) = weapon_pivot(scene, &bbox, contact_tol);
 
     let part_boxes: Vec<Aabb> = scene.parts.iter().map(part_aabb).collect();
     let n = scene.parts.len();
@@ -73,13 +76,24 @@ pub fn analyze(scene: &SceneMesh, contact_tol: f64) -> GeometryReport {
     };
     let mut largest_parts: HashSet<usize> = HashSet::new();
     let mut largest_size = 0usize;
+    let mut largest_volume = -1.0;
     for members in groups.values() {
         let tri_count: usize = members
             .iter()
             .map(|&i| scene.parts[i].triangles.len())
             .sum();
-        if tri_count >= largest_size {
+        let volume: f64 = members
+            .iter()
+            .map(|&i| {
+                let b = part_boxes[i];
+                (b.max[0] - b.min[0]).max(0.0)
+                    * (b.max[1] - b.min[1]).max(0.0)
+                    * (b.max[2] - b.min[2]).max(0.0)
+            })
+            .sum();
+        if tri_count > largest_size || (tri_count == largest_size && volume > largest_volume) {
             largest_size = tri_count;
+            largest_volume = volume;
             largest_parts = members.iter().copied().collect();
         }
     }
@@ -98,6 +112,8 @@ pub fn analyze(scene: &SceneMesh, contact_tol: f64) -> GeometryReport {
         vertices,
         bbox,
         pivot_at_bottom_center: pivot,
+        weapon_pivot_ok,
+        weapon_pivot_note,
         connected_components,
         floating_parts,
     }
@@ -114,6 +130,52 @@ pub fn contact_tolerance(meters_from_scene: f64, bbox: Option<&BBox>) -> f64 {
         .map(|b| (b.size[0].powi(2) + b.size[1].powi(2) + b.size[2].powi(2)).sqrt())
         .unwrap_or(0.0);
     half_mm.max(diag * 0.0003).max(1e-6)
+}
+
+fn weapon_pivot(scene: &SceneMesh, bbox: &BBox, tol: f64) -> (bool, String) {
+    // Weapon pivot: primary grip centre at the origin, barrel along the front
+    // axis (-Y). Front is -Y in Sculta 0.6.0.
+    let grip = scene.parts.iter().find(|part| is_primary_grip(&part.name));
+    let Some(grip) = grip else {
+        return (
+            false,
+            "weapon pivot needs a primary grip part such as pistol_grip, with its centre at the origin and the barrel along -Y".into(),
+        );
+    };
+    let grip_box = part_aabb(grip);
+    let center = [
+        (grip_box.min[0] + grip_box.max[0]) * 0.5,
+        (grip_box.min[1] + grip_box.max[1]) * 0.5,
+        (grip_box.min[2] + grip_box.max[2]) * 0.5,
+    ];
+    let longest = bbox.size[0].max(bbox.size[1]).max(bbox.size[2]);
+    let grip_tol = tol.max(longest * 0.02).max(1e-6);
+    let grip_centered = center.iter().all(|c| c.abs() <= grip_tol);
+    let barrel_along_front =
+        bbox.size[1] + tol >= bbox.size[0] && bbox.size[1] + tol >= bbox.size[2];
+    if grip_centered && barrel_along_front {
+        (true, String::new())
+    } else {
+        (
+            false,
+            format!(
+                "weapon pivot expects the primary grip centre at the origin and the barrel along the front axis (-Y); grip '{}' centre is ({:.2}, {:.2}, {:.2}), bbox size is ({:.2}, {:.2}, {:.2})",
+                grip.name, center[0], center[1], center[2], bbox.size[0], bbox.size[1], bbox.size[2]
+            ),
+        )
+    }
+}
+
+fn is_primary_grip(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    if lower.contains("foregrip")
+        || lower.contains("angled")
+        || lower.contains("grip_rib")
+        || lower.contains("grip_stop")
+    {
+        return false;
+    }
+    lower == "grip" || lower.contains("pistol_grip") || lower.ends_with("_grip")
 }
 
 fn pivot_at_bottom_center(bbox: &BBox, tol: f64) -> bool {
