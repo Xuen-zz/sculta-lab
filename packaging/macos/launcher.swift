@@ -1,8 +1,9 @@
 import Cocoa
 import Foundation
+import UniformTypeIdentifiers
 import WebKit
 
-final class LabApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandler {
+final class LabApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     private var window: NSWindow?
     private var webView: WKWebView?
     private var viewer: Process?
@@ -171,6 +172,7 @@ final class LabApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         configuration.userContentController.add(self, name: "exportGlb")
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = self
+        view.uiDelegate = self
         view.allowsBackForwardNavigationGestures = false
 
         let window = NSWindow(
@@ -205,6 +207,33 @@ final class LabApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         )
         appItem.submenu = appMenu
         NSApp.mainMenu = mainMenu
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        runOpenPanelWith parameters: WKOpenPanelParameters,
+        initiatedByFrame frame: WKFrameInfo,
+        completionHandler: @escaping ([URL]?) -> Void
+    ) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = parameters.allowsDirectories
+        panel.allowsMultipleSelection = parameters.allowsMultipleSelection
+        panel.allowsOtherFileTypes = false
+        if parameters.allowsDirectories {
+            panel.canChooseFiles = false
+        } else {
+            var types: [UTType] = [.plainText]
+            for ext in ["sculta", "glb", "gltf"] {
+                if let type = UTType(filenameExtension: ext) {
+                    types.append(type)
+                }
+            }
+            panel.allowedContentTypes = types
+        }
+        panel.begin { response in
+            completionHandler(response == .OK ? panel.urls : nil)
+        }
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
