@@ -1,0 +1,235 @@
+import Cocoa
+import Foundation
+import WebKit
+
+final class LabApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate {
+    private var window: NSWindow?
+    private var webView: WKWebView?
+    private var viewer: Process?
+    private var startedViewer = false
+    private var pageURL = URL(string: "http://127.0.0.1:8765/")!
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        do {
+            try bootstrapAndShow()
+        } catch {
+            presentFatal(error.localizedDescription)
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        true
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        stopViewerIfOwned()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        NSApp.terminate(nil)
+    }
+
+    func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction,
+        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+    ) {
+        guard let url = navigationAction.request.url else {
+            decisionHandler(.cancel)
+            return
+        }
+        if url.scheme == "about" || isLocalViewerURL(url) {
+            decisionHandler(.allow)
+            return
+        }
+        decisionHandler(.cancel)
+    }
+
+    private func bootstrapAndShow() throws {
+        let bundleLab = try bundleLabRoot()
+        let work = try prepareWorkingCopy(from: bundleLab)
+        let addr = ProcessInfo.processInfo.environment["SCULTA_VIEWER_ADDR"] ?? "127.0.0.1:8765"
+        let (host, port) = parseAddr(addr)
+        pageURL = URL(string: "http://\(addr)/") ?? pageURL
+
+        var env = ProcessInfo.processInfo.environment
+        env["SCULTA_LAB_ROOT"] = work
+        env["SCULTA"] = work + "/vendor/sculta/target/release/sculta"
+        env["SCULTA_BIN"] = work + "/vendor/sculta/target/release/sculta"
+        env["SCULTA_WASM"] = work + "/vendor/sculta/target/wasm32-unknown-unknown/wasm-release/sculta_wasm.wasm"
+        env["SCULTA_VIEWER_WEB"] = work + "/viewer/web"
+        env["SCULTA_VIEWER_ADDR"] = addr
+        env["PATH"] = work + "/bin:" + (env["PATH"] ?? "/usr/bin:/bin")
+        FileManager.default.changeCurrentDirectoryPath(work)
+
+        if !portOpen(host: host, port: port) {
+            try startViewer(work: work, environment: env)
+            startedViewer = true
+            try waitForPort(host: host, port: port)
+        }
+
+        showWindow()
+        webView?.load(URLRequest(url: pageURL))
+    }
+
+    private func bundleLabRoot() throws -> String {
+        let exe = Bundle.main.executableURL?.resolvingSymlinksInPath()
+        guard let macosDir = exe?.deletingLastPathComponent() else {
+            throw LabError.message("cannot resolve the app executable path")
+        }
+        let lab = macosDir.appendingPathComponent("../Resources/lab").standardizedFileURL
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: lab.path, isDirectory: &isDir), isDir.boolValue else {
+            throw LabError.message("the app is missing Contents/Resources/lab")
+        }
+        return lab.path
+    }
+
+    private func prepareWorkingCopy(from bundleLab: String) throws -> String {
+        let home = NSHomeDirectory()
+        let support = home + "/Library/Application Support/Sculta Lab"
+        let work = support + "/lab"
+        try FileManager.default.createDirectory(atPath: support, withIntermediateDirectories: true)
+
+        let stampSrc = bundleLab + "/PACKAGE_ID"
+        let stampDst = work + "/PACKAGE_ID"
+        let srcStamp = try? String(contentsOfFile: stampSrc, encoding: .utf8)
+        let dstStamp = try? String(contentsOfFile: stampDst, encoding: .utf8)
+        if srcStamp == nil || srcStamp != dstStamp {
+            try? FileManager.default.removeItem(atPath: work)
+            try FileManager.default.copyItem(atPath: bundleLab, toPath: work)
+        }
+        return work
+    }
+
+    private func startViewer(work: String, environment: [String: String]) throws {
+        let logPath = NSHomeDirectory() + "/Library/Application Support/Sculta Lab/viewer.log"
+        FileManager.default.createFile(atPath: logPath, contents: nil)
+        let log = try FileHandle(forWritingTo: URL(fileURLWithPath: logPath))
+        log.seekToEndOfFile()
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: work + "/bin/sculta-viewer")
+        process.currentDirectoryURL = URL(fileURLWithPath: work)
+        process.standardOutput = log
+        process.standardError = log
+        process.environment = environment
+        try process.run()
+        viewer = process
+    }
+
+    private func waitForPort(host: String, port: Int) throws {
+        for _ in 0..<80 {
+            if portOpen(host: host, port: port) {
+                return
+            }
+            if let viewer, !viewer.isRunning {
+                throw LabError.message("the viewer exited before it started listening; see viewer.log")
+            }
+            Thread.sleep(forTimeInterval: 0.15)
+        }
+        stopViewerIfOwned()
+        throw LabError.message("the viewer did not start on localhost")
+    }
+
+    private func showWindow() {
+        let view = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        view.navigationDelegate = self
+        view.allowsBackForwardNavigationGestures = false
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Sculta Lab"
+        window.minSize = NSSize(width: 960, height: 640)
+        window.center()
+        window.contentView = view
+        window.delegate = self
+        window.makeKeyAndOrderFront(nil)
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+
+        self.window = window
+        self.webView = view
+        installMenu()
+    }
+
+    private func installMenu() {
+        let mainMenu = NSMenu()
+        let appItem = NSMenuItem()
+        mainMenu.addItem(appItem)
+        let appMenu = NSMenu()
+        appMenu.addItem(
+            withTitle: "Quit Sculta Lab",
+            action: #selector(NSApplication.terminate(_:)),
+            keyEquivalent: "q"
+        )
+        appItem.submenu = appMenu
+        NSApp.mainMenu = mainMenu
+    }
+
+    private func stopViewerIfOwned() {
+        guard startedViewer, let viewer, viewer.isRunning else { return }
+        viewer.terminate()
+        viewer.waitUntilExit()
+        startedViewer = false
+    }
+
+    private func presentFatal(_ message: String) {
+        let alert = NSAlert()
+        alert.messageText = "Sculta Lab"
+        alert.informativeText = message
+        alert.alertStyle = .critical
+        alert.runModal()
+        NSApp.terminate(nil)
+    }
+
+    private func parseAddr(_ addr: String) -> (String, Int) {
+        if let colon = addr.lastIndex(of: ":") {
+            let host = String(addr[..<colon])
+            let port = Int(addr[addr.index(after: colon)...]) ?? 8765
+            return (host.isEmpty ? "127.0.0.1" : host, port)
+        }
+        return ("127.0.0.1", 8765)
+    }
+
+    private func portOpen(host: String, port: Int) -> Bool {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        if fd < 0 { return false }
+        defer { close(fd) }
+        var addr = sockaddr_in()
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = in_port_t(UInt16(port).bigEndian)
+        guard inet_pton(AF_INET, host, &addr.sin_addr) == 1 else { return false }
+        let result = withUnsafePointer(to: &addr) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockPtr in
+                connect(fd, sockPtr, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        return result == 0
+    }
+
+    private func isLocalViewerURL(_ url: URL) -> Bool {
+        guard let host = url.host else { return false }
+        return host == "127.0.0.1" || host == "localhost"
+    }
+}
+
+enum LabError: LocalizedError {
+    case message(String)
+    var errorDescription: String? {
+        switch self {
+        case .message(let text):
+            return text
+        }
+    }
+}
+
+let app = NSApplication.shared
+let delegate = LabApp()
+app.delegate = delegate
+app.setActivationPolicy(.regular)
+app.run()

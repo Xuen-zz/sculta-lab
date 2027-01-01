@@ -95,7 +95,18 @@ mkdir -p "$APP/Contents/MacOS" "$LAB/bin" "$LAB/vendor/sculta/target/release" \
   "$LAB/vendor/sculta/lib" "$LAB/viewer"
 
 cp packaging/macos/Info.plist "$APP/Contents/Info.plist"
-cc -O2 -Wall -Wextra -arch arm64 -arch x86_64 -o "$APP/Contents/MacOS/sculta-lab" packaging/macos/launcher.c
+SDK="$(xcrun --show-sdk-path)"
+LAUNCHER_TMP="$ROOT/dist/launcher-bins"
+rm -rf "$LAUNCHER_TMP"
+mkdir -p "$LAUNCHER_TMP"
+swiftc -O -sdk "$SDK" -target arm64-apple-macos12.0 \
+  -framework Cocoa -framework WebKit \
+  -o "$LAUNCHER_TMP/sculta-lab-arm64" packaging/macos/launcher.swift
+swiftc -O -sdk "$SDK" -target x86_64-apple-macos12.0 \
+  -framework Cocoa -framework WebKit \
+  -o "$LAUNCHER_TMP/sculta-lab-x86_64" packaging/macos/launcher.swift
+lipo -create "$LAUNCHER_TMP/sculta-lab-arm64" "$LAUNCHER_TMP/sculta-lab-x86_64" \
+  -output "$APP/Contents/MacOS/sculta-lab"
 file "$APP/Contents/MacOS/sculta-lab" | grep -q "Mach-O" || {
   echo "The app launcher is not a Mach-O binary." >&2
   exit 1

@@ -24,7 +24,7 @@ cargo build --release -p game-sculta
 
 `--json` 时标准输出只有 JSON 回执。每次构建还会写入 `logs/runs/<时间戳>_<名称>/`。MCP 工具名是 `build_game_asset`，服务命令是 `./target/release/game-sculta mcp --root .`。
 
-在 macOS 上打包未签名的 `Sculta Lab.app`：先编译钉住的引擎和 WASM，再运行 [`packaging/macos/build.sh`](packaging/macos/build.sh)。该应用未做公证，也未做代码签名。
+在 macOS 上打包未签名的 `Sculta Lab.app`：先编译钉住的引擎和 WASM，再运行 [`packaging/macos/build.sh`](packaging/macos/build.sh)。启动后，Three.js 查看器显示在应用自己的窗口里。该应用未做公证，也未做代码签名。
 
 上游 Sculta 在 [wrong-nebula/sculta](https://github.com/wrong-nebula/sculta)，只读。完整命令见上游文档，不要向该仓库推送。
 

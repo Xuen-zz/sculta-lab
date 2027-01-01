@@ -4,8 +4,8 @@ This folder is an unsigned Mac app. It is not notarized and it is not code-signe
 
 ## What is inside
 
-- `Sculta Lab.app` starts the local viewer server on `http://127.0.0.1:8765/` and opens that page in your browser.
-- The project UI is the Three.js web page. The app does not open a native modeling window.
+- `Sculta Lab.app` starts the local viewer server on `http://127.0.0.1:8765/` and shows the Three.js viewer in the app's own window.
+- The project UI is that web page, hosted in a macOS web view. Launching the app does not open Safari or another external browser.
 - The app bundle includes:
   - the local viewer server (`sculta-viewer`)
   - the web viewer files
@@ -45,4 +45,4 @@ After the app has been opened once:
 "$HOME/Library/Application Support/Sculta Lab/lab/bin/game-sculta" --help
 ```
 
-The viewer stays on the web page at `http://127.0.0.1:8765/` while the app is running. Quit **Sculta Lab** from the Dock to stop the local server.
+The viewer stays in the Sculta Lab window while the app is running. Quit **Sculta Lab** to close the window and stop the local server.
