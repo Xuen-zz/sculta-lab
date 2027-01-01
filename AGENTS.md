@@ -4,10 +4,10 @@
 
 ## 上游只读
 
-- 本仓库：`https://origin.cursor.com/git/yt983667/sculta`
+- 本仓库：`https://github.com/Xuen-zz/sculta-lab`
 - 引擎源码：子模块 `vendor/sculta`，来自 `https://github.com/wrong-nebula/sculta`
 - 钉住的提交：`36d0cfe89252ebdfd3bd8918f3783af2e897d275`（记录在 `vendor/SCULTA_PIN.md` 和子模块指针里）
-- 对上游只有拉取权限。不要向 `wrong-nebula/sculta` 推送，不要改子模块里的源码，不要把本仓库的提交推到 GitHub。
+- 对上游只有拉取权限。不要向 `wrong-nebula/sculta` 推送，不要改子模块里的源码。
 - 不要使用名称相近的 `https://github.com/ndbs-prj/sculta`。
 
 ## 获取源码并编译
