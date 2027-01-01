@@ -35,6 +35,7 @@ pub fn eval_scene(
             "--json",
             "--game-ready",
             "--align-root-base",
+            "--bake-textures",
             "--view",
             "quad",
             "--size",

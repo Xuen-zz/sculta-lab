@@ -293,7 +293,7 @@
       #status-summary { font-size: 12px; color: var(--muted); line-height: 1.45; }
       #app.preview #detail-block, #app.preview #detail-block-2, #app.preview #engineering-only, #app.preview #engineering-only-right { display: none; }
       #app.engineering #status-summary { display: none; }
-      #node-detail, #selector, #warnings, #export-detail { font-size: 12px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+      #node-detail, #selector, #warnings, #export-detail, #texture-detail { font-size: 12px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
       label.param { display: grid; grid-template-columns: 64px 1fr 40px; gap: 4px; align-items: center; margin: 4px 0; font-size: 12px; }
       .param-group { margin: 8px 0 4px; font-size: 12px; font-weight: 600; }
       #prompt { width: 100%; height: 48px; }
@@ -496,6 +496,13 @@
             <div id="detail-block">
               <div id="export-detail"></div>
             </div>
+          </section>
+          <section class="card">
+            <div class="card-head">
+              <h2>贴图检查</h2>
+              <span id="texture-badge" class="badge">未检查</span>
+            </div>
+            <div id="texture-detail">尚未载入模型</div>
           </section>
           <section class="card">
             <div class="card-head">

@@ -2,6 +2,12 @@
 
 This guide is for an external agent that builds game assets with the pinned Sculta 0.6.0 engine. The project CLI is `game-sculta`. The user's example name `./game-sculta` matches that binary.
 
+## Hard rules
+
+- Final deliverables must go through `game-sculta build`. Do not ship a bare `sculta eval` GLB as the final asset.
+- Do not post-process GLB files with external Python scripts to insert stripes, hazard marks, or insignia. Use the native `decal(...)` operator, including `hazard_stripes`, `racing_stripe`, and `chevron_pattern`.
+- `game-sculta build` passes `--game-ready --align-root-base --bake-textures`. `--bake-textures` writes the baked base-color, metallic-roughness, and occlusion maps into the GLB. `--game-ready` enables that texture bake. `--no-textures` remains an engine escape hatch; the lab build path still requests baked textures.
+
 The original packaging request asked for a filled-in template. That template file was not in the repository, the project store, or the open pull request, so this guide keeps the requested modeling rules and fills every engine fact from Sculta 0.6.0.
 
 ## Engine frame
@@ -35,7 +41,7 @@ git -C vendor/sculta rev-parse HEAD   # b95dde2a4e5e3784c9392564f20f1a369ab01041
 cargo build --release
 ```
 
-`game-sculta build` calls `sculta eval --game-ready --align-root-base`. Missing UVs are filled by the engine, so the build does not warn `missing_uv_pipeline`.
+`game-sculta build` calls `sculta eval --game-ready --align-root-base --bake-textures`. Missing UVs are filled by the engine, so the build does not warn `missing_uv_pipeline`. `--game-ready` enables the texture bake, and `--bake-textures` asks the engine to embed those maps. The lint summary is printed on the console and stored in `result.json`.
 
 One call evaluates the script, checks geometry, writes `model.glb`, renders `four_view.png`, and records the trace:
 
@@ -127,7 +133,7 @@ Every category expects a watertight solid.
 7. **Weighted smooth shading.** Every finished part uses `smooth(35, weighted=true)`. Do not call `flat()`. The prelude helper `pbr(...)` applies that shade after `mat`.
 8. **Hard-surface operators.** Use `bevel`, `bevel_pro`, `inset`, `imprint`, and `mirror` for chamfers, recesses, panel lines, and symmetry. Prefer `armor_block`, `recess_panel`, and `seam_grid` from the prelude when they fit. `bevel_pro(edges, w, segs=2, shape=0.5, mode="width")` accepts `offset`, `width`, `depth`, and `percent`. `bevel_vert` bevels vertices. Both drop edges whose dihedral is under 1 degree, and fall back to `bevel` if the profiled operator fails.
 9. **No thin extrude2d decals through sloped faces.** Do not cut a marking by extruding a thin 2D profile through a sloped face. Seat the mark with `imprint` or `inset` on the target face, then paint the imprinted faces with `paint_decal` or `paint(..., faces="imprint")`. `mat(..., faces=)` also assigns a material to a face subset; the GLB writer splits one primitive per material. Required order: imprint on the original straight solid, then bevel or rotate, then `paint(faces="imprint")`. Do not imprint on an already beveled or sloped face.
-10. **UV before export.** `game-sculta build` passes `--game-ready`, which unwraps a mesh that has no UVs, falls back to `box_uv`, then writes Mikk tangents. A script may still call `unwrap()`, `uv()`, or `box_uv()`. A negative `scale` is not a mirror; call `mirror`.
+10. **UV before export.** `game-sculta build` passes `--game-ready --bake-textures`. `--game-ready` unwraps a mesh that has no UVs, falls back to `box_uv`, writes Mikk tangents, and enables the texture bake. `--bake-textures` embeds the baked maps. A script may still call `unwrap()`, `uv()`, or `box_uv()`. A negative `scale` is not a mirror; call `mirror`. Marks belong in `decal(...)`, not in a later GLB rewrite.
 
 ## Few-shot example
 

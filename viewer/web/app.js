@@ -36,6 +36,8 @@ const partTreeEl = document.getElementById("part-tree");
 const exportCheckEl = document.getElementById("export-checks");
 const exportDetailEl = document.getElementById("export-detail");
 const exportBadgeEl = document.getElementById("export-badge");
+const textureDetailEl = document.getElementById("texture-detail");
+const textureBadgeEl = document.getElementById("texture-badge");
 const triLineEl = document.getElementById("tri-line");
 const statusSummaryEl = document.getElementById("status-summary");
 const nodeDetailEl = document.getElementById("node-detail");
@@ -287,17 +289,19 @@ function clearModel() {
   stopAnimation();
   clearConnectionLine();
   defaultPose = new Map();
-  if (!modelRoot) return;
-  scene.remove(modelRoot);
-  modelRoot.traverse((obj) => {
-    if (obj.isMesh) {
-      obj.geometry.dispose();
-      const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
-      for (const material of materials) material.dispose();
-    }
-  });
-  modelRoot = null;
-  partTreeEl.textContent = "尚未载入模型";
+  if (modelRoot) {
+    scene.remove(modelRoot);
+    modelRoot.traverse((obj) => {
+      if (obj.isMesh) {
+        obj.geometry.dispose();
+        const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const material of materials) material.dispose();
+      }
+    });
+    modelRoot = null;
+    partTreeEl.textContent = "尚未载入模型";
+  }
+  renderTextureInspect(null, null);
 }
 
 function fitCamera(object) {
@@ -808,10 +812,12 @@ async function showStatus(status, fit) {
   const gltf = await loadViewportModel();
   clearModel();
   modelRoot = gltf.scene;
+  prepareLoadedScene(modelRoot);
   scene.add(modelRoot);
   rememberPose(modelRoot);
   drawConnectionLine();
   applyMode(renderMode);
+  renderTextureInspect(modelRoot, lastGlbBytes);
   setupAnimations(gltf.animations || []);
   renderPartTree();
   if (fit) fitCamera(modelRoot);
@@ -850,8 +856,10 @@ async function showExternalGlb(name, buffer) {
   faceIndex = new Map();
   clearModel();
   modelRoot = gltf.scene;
+  prepareLoadedScene(modelRoot);
   scene.add(modelRoot);
   applyMode(renderMode);
+  renderTextureInspect(modelRoot, lastGlbBytes);
   setupAnimations(gltf.animations || []);
   renderPartTree();
   fitCamera(modelRoot);
@@ -874,6 +882,192 @@ async function showExternalGlb(name, buffer) {
   compareViewportSize(check);
   renderExportCheck(check, glbTris);
   setStatus(`${name} · 引擎三角面 — · 导出 GLB 三角面 ${glbTris} · ${wasmNote}`, false);
+}
+
+function textureImageSize(texture) {
+  const image = texture && (texture.image || (texture.source && texture.source.data));
+  if (!image) return null;
+  const width = image.width || image.videoWidth || 0;
+  const height = image.height || image.videoHeight || 0;
+  if (width > 0 && height > 0) return `${width}×${height}`;
+  return null;
+}
+
+function meshMaterials(mesh) {
+  const source = mesh.userData.solidMaterial || mesh.material;
+  return Array.isArray(source) ? source : [source];
+}
+
+function prepareLoadedScene(root) {
+  if (!root) return;
+  root.traverse((obj) => {
+    if (!obj.isMesh || !obj.geometry) return;
+    const geometry = obj.geometry;
+    let usesAoMap = false;
+    for (const material of meshMaterials(obj)) {
+      if (!material) continue;
+      if (material.map) material.map.colorSpace = THREE.SRGBColorSpace;
+      if (material.aoMap) {
+        usesAoMap = true;
+        if (material.aoMap.channel == null) material.aoMap.channel = 0;
+      }
+      if (material.metalnessMap && material.roughnessMap == null) material.roughnessMap = material.metalnessMap;
+      if (material.roughnessMap && material.metalnessMap == null) material.metalnessMap = material.roughnessMap;
+      material.needsUpdate = true;
+    }
+    // Three.js r160 samples aoMap from uv when channel is 0. Older builds
+    // sampled uv2, so copy TEXCOORD_0 onto uv2 when that attribute is missing.
+    if (usesAoMap && geometry.attributes.uv && !geometry.attributes.uv2) {
+      geometry.setAttribute("uv2", geometry.attributes.uv);
+    }
+    if (usesAoMap && geometry.attributes.uv1 && !geometry.attributes.uv2) {
+      geometry.setAttribute("uv2", geometry.attributes.uv1);
+    }
+  });
+}
+
+function glbChunkView(bytes, offset) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const length = view.getUint32(offset, true);
+  const type = view.getUint32(offset + 4, true);
+  return { length, type, start: offset + 8, end: offset + 8 + length };
+}
+
+function imageSizeFromEncoded(bytes) {
+  if (bytes.length >= 24 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    const width = (bytes[16] << 24) | (bytes[17] << 16) | (bytes[18] << 8) | bytes[19];
+    const height = (bytes[20] << 24) | (bytes[21] << 16) | (bytes[22] << 8) | bytes[23];
+    if (width > 0 && height > 0) return `${width}×${height}`;
+  }
+  if (bytes.length > 4 && bytes[0] === 0xff && bytes[1] === 0xd8) {
+    let i = 2;
+    while (i + 9 < bytes.length) {
+      if (bytes[i] !== 0xff) break;
+      const marker = bytes[i + 1];
+      const size = (bytes[i + 2] << 8) | bytes[i + 3];
+      if (marker >= 0xc0 && marker <= 0xc3) {
+        const height = (bytes[i + 5] << 8) | bytes[i + 6];
+        const width = (bytes[i + 7] << 8) | bytes[i + 8];
+        if (width > 0 && height > 0) return `${width}×${height}`;
+      }
+      i += 2 + size;
+    }
+  }
+  return null;
+}
+
+function inspectGlbTextures(buffer) {
+  const empty = {
+    embedded: 0,
+    resolutions: [],
+    baseColor: false,
+    metallicRoughness: false,
+    occlusion: false,
+  };
+  if (!buffer) return empty;
+  try {
+    const bytes = buffer instanceof ArrayBuffer ? new Uint8Array(buffer) : buffer;
+    const jsonChunk = glbChunkView(bytes, 12);
+    const json = JSON.parse(new TextDecoder().decode(bytes.subarray(jsonChunk.start, jsonChunk.end)));
+    let bin = null;
+    if (jsonChunk.end + 8 <= bytes.length) {
+      const binChunk = glbChunkView(bytes, jsonChunk.end);
+      if (binChunk.type === 0x004e4942) bin = bytes.subarray(binChunk.start, binChunk.end);
+    }
+    const resolutions = [];
+    for (const image of json.images || []) {
+      let size = null;
+      if (image.bufferView != null && bin) {
+        const view = (json.bufferViews || [])[image.bufferView] || {};
+        const start = view.byteOffset || 0;
+        const encoded = bin.subarray(start, start + (view.byteLength || 0));
+        size = imageSizeFromEncoded(encoded);
+      }
+      if (size && !resolutions.includes(size)) resolutions.push(size);
+    }
+    let baseColor = false;
+    let metallicRoughness = false;
+    let occlusion = false;
+    for (const material of json.materials || []) {
+      const pbr = material.pbrMetallicRoughness || {};
+      if (pbr.baseColorTexture) baseColor = true;
+      if (pbr.metallicRoughnessTexture) metallicRoughness = true;
+      if (material.occlusionTexture) occlusion = true;
+    }
+    return {
+      embedded: (json.images || []).length,
+      resolutions,
+      baseColor,
+      metallicRoughness,
+      occlusion,
+    };
+  } catch (err) {
+    return empty;
+  }
+}
+
+function inspectSceneTextures(root) {
+  const report = {
+    boundTextures: 0,
+    resolutions: [],
+    baseColor: false,
+    metallicRoughness: false,
+    occlusion: false,
+    aoUv2: false,
+  };
+  if (!root) return report;
+  const seen = new Set();
+  root.traverse((obj) => {
+    if (!obj.isMesh) return;
+    if (obj.geometry && obj.geometry.attributes.uv2) report.aoUv2 = true;
+    for (const material of meshMaterials(obj)) {
+      if (!material) continue;
+      const maps = [material.map, material.metalnessMap, material.roughnessMap, material.aoMap, material.normalMap, material.emissiveMap];
+      for (const texture of maps) {
+        if (!texture || seen.has(texture.uuid)) continue;
+        seen.add(texture.uuid);
+        const size = textureImageSize(texture);
+        if (size && !report.resolutions.includes(size)) report.resolutions.push(size);
+      }
+      if (material.map) report.baseColor = true;
+      if (material.metalnessMap || material.roughnessMap) report.metallicRoughness = true;
+      if (material.aoMap) report.occlusion = true;
+    }
+  });
+  report.boundTextures = seen.size;
+  return report;
+}
+
+function renderTextureInspect(root, glbBytes) {
+  if (!textureDetailEl || !textureBadgeEl) return;
+  if (!root) {
+    textureBadgeEl.textContent = "未检查";
+    textureBadgeEl.className = "badge";
+    textureDetailEl.textContent = "尚未载入模型";
+    return;
+  }
+  const glb = inspectGlbTextures(glbBytes);
+  const sceneMaps = inspectSceneTextures(root);
+  const resolutions = [...new Set([...(glb.resolutions || []), ...(sceneMaps.resolutions || [])])];
+  const baseColor = glb.baseColor || sceneMaps.baseColor;
+  const metallicRoughness = glb.metallicRoughness || sceneMaps.metallicRoughness;
+  const occlusion = glb.occlusion || sceneMaps.occlusion;
+  const mapsReady = (!glb.baseColor || sceneMaps.baseColor)
+    && (!glb.metallicRoughness || sceneMaps.metallicRoughness)
+    && (!glb.occlusion || sceneMaps.occlusion);
+  textureBadgeEl.textContent = mapsReady && (baseColor || metallicRoughness || occlusion) ? "已绑定" : (glb.embedded ? "需查看" : "无贴图");
+  textureBadgeEl.className = `badge ${mapsReady && (baseColor || metallicRoughness || occlusion) ? "ok" : "warn"}`;
+  textureDetailEl.textContent = [
+    `嵌入贴图 ${glb.embedded}`,
+    `分辨率 ${resolutions.length ? resolutions.join(", ") : "未能读取"}`,
+    `基础色贴图 ${baseColor ? "有" : "无"}`,
+    `金属粗糙度贴图 ${metallicRoughness ? "有" : "无"}`,
+    `遮蔽贴图 ${occlusion ? "有" : "无"}`,
+    `材质基础色 ${sceneMaps.baseColor ? "已绑定" : "未绑定"}`,
+    `材质金属粗糙度 ${sceneMaps.metallicRoughness ? "已绑定" : "未绑定"}`,
+    `材质遮蔽 ${sceneMaps.occlusion ? "已绑定" : "未绑定"}`,
+    sceneMaps.occlusion ? `遮蔽 UV2 ${sceneMaps.aoUv2 ? "已补齐" : "使用现有 UV"}` : "",
+  ].filter(Boolean).join("\n");
 }
 
 function inspectGlbBytes(buffer) {

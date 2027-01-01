@@ -250,6 +250,7 @@ pub fn execute(req: &BuildRequest) -> Receipt {
         }
     };
     let prelude_lines = engine_run.prelude_lines;
+    print_lint_summary(&engine_run.lint_warnings);
     let stdout = String::from_utf8_lossy(&engine_run.output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&engine_run.output.stderr).into_owned();
     if !stderr.trim().is_empty() {
@@ -530,6 +531,13 @@ fn write_receipt(run_dir: &Path, receipt: &Receipt) {
         run_dir.join("result.json"),
         serde_json::to_string_pretty(receipt).unwrap_or_default(),
     );
+}
+
+fn print_lint_summary(warnings: &[crate::lint::LintWarning]) {
+    eprintln!("lint {} warning(s)", warnings.len());
+    for warning in warnings {
+        eprintln!("  {}", lint::format_warning(warning));
+    }
 }
 
 fn engine_warnings(json: Option<&Value>, stderr: &str) -> Vec<String> {

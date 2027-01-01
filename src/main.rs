@@ -46,7 +46,9 @@ Usage:
 
 build evaluates the script with the pinned engine, checks geometry, writes
 model.glb and four_view.png, and records logs/runs/<YYYYMMDD_HHMMSS>_<asset_name>/.
-With --json, stdout is only the JSON receipt. Debug logs go to stderr.
+The engine call is `sculta eval --game-ready --align-root-base --bake-textures`.
+`--no-textures` remains an engine escape hatch and is not used by this build path.
+With --json, stdout is only the JSON receipt. Debug logs and the lint summary go to stderr.
 lint prints script warnings as JSON. Each warning has code, line, and suggestion.
 
 mcp starts a newline-delimited JSON-RPC 2.0 server with tool build_game_asset.
