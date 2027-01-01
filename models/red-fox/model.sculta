@@ -1,0 +1,155 @@
+# Sitting red fox. Millimetres, Z-up, facing -Y.
+# Built from blended ellipsoids, capsules, cones, and a swept tail.
+# Sculta cannot sculpt fur or true anatomy; this is the closest hard-surface approximation.
+units("mm")
+
+fur = (0.76, 0.34, 0.11)
+fur_dark = (0.48, 0.18, 0.07)
+cream = (0.94, 0.90, 0.82)
+sock = (0.09, 0.07, 0.06)
+
+# Body sits low. Chest is forward (-Y), rump is back (+Y).
+body = ellipsoid(58, 88, 46, at=(0, 22, 62))
+  | smooth_add(ellipsoid(46, 42, 50, at=(0, -22, 92)), 14)
+  | smooth_add(ellipsoid(32, 28, 28, at=(0, -40, 118)), 12)
+  | smooth_add(ellipsoid(42, 48, 36, at=(-34, 52, 40)), 12)
+  | smooth_add(ellipsoid(42, 48, 36, at=(34, 52, 40)), 12)
+  | smooth_add(ellipsoid(24, 32, 18, at=(-28, 28, 20)), 8)
+  | smooth_add(ellipsoid(24, 32, 18, at=(28, 28, 20)), 8)
+  | mat("fox_fur", color=fur, metallic=0.0, roughness=0.86)
+  | smooth(angle=48)
+  | group("fox/body")
+  | intent("seated")
+
+# Small cream bib, not a hanging column.
+chest = ellipsoid(20, 10, 14, at=(0, -54, 102))
+  | mat("cream_chest", color=cream, metallic=0.0, roughness=0.88)
+  | group("fox/body")
+  | intent("reveal")
+
+# Front legs stand in front of the chest, paws on the ground.
+leg_fl = capsule(11, 62, at=(-18, -62, 42))
+  | mat("fox_fur", color=fur, roughness=0.86)
+  | group("fox/legs")
+  | intent("seated")
+leg_fr = capsule(11, 62, at=(18, -62, 42))
+  | mat("fox_fur", color=fur, roughness=0.86)
+  | group("fox/legs")
+  | intent("seated")
+
+sock_fl = capsule(10.4, 18, at=(-18, -64, 22))
+  | mat("black_sock", color=sock, roughness=0.8)
+  | group("fox/legs")
+  | intent("seated")
+sock_fr = capsule(10.4, 18, at=(18, -64, 22))
+  | mat("black_sock", color=sock, roughness=0.8)
+  | group("fox/legs")
+  | intent("seated")
+
+paw_fl = ellipsoid(14, 20, 8, at=(-18, -74, 8))
+  | mat("black_sock", color=sock, roughness=0.78)
+  | group("fox/legs")
+  | intent("seated")
+paw_fr = ellipsoid(14, 20, 8, at=(18, -74, 8))
+  | mat("black_sock", color=sock, roughness=0.78)
+  | group("fox/legs")
+  | intent("seated")
+
+paw_hl = ellipsoid(14, 22, 7, at=(-36, 8, 7))
+  | mat("black_sock", color=sock, roughness=0.78)
+  | group("fox/legs")
+  | intent("seated")
+paw_hr = ellipsoid(14, 22, 7, at=(36, 8, 7))
+  | mat("black_sock", color=sock, roughness=0.78)
+  | group("fox/legs")
+  | intent("seated")
+
+neck = capsule(17, 30, at=(0, -36, 124))
+  | rot(6, 0, 0)
+  | mat("fox_fur", color=fur, roughness=0.86)
+  | group("fox/head")
+  | intent("seated")
+
+# Skull plus a longer fox muzzle.
+head = ellipsoid(34, 32, 30, at=(0, -66, 140))
+  | smooth_add(ellipsoid(14, 34, 12, at=(0, -98, 128)), 7)
+  | mat("fox_fur", color=fur, roughness=0.84)
+  | group("fox/head")
+  | intent("seated")
+
+muzzle = ellipsoid(11, 16, 9, at=(0, -118, 126))
+  | mat("cream_muzzle", color=cream, roughness=0.82)
+  | group("fox/head")
+  | intent("reveal")
+
+nose = ellipsoid(6, 5, 4.5, at=(0, -132, 125))
+  | mat("nose", color=(0.07, 0.05, 0.05), roughness=0.32)
+  | group("fox/head")
+  | intent("seated")
+
+# Eyes sit on the front of the skull, not on the cheeks.
+eye_l = sphere(4.6, segs=20, rings=12, at=(-12, -94, 146))
+  | mat("eye", color=(0.22, 0.12, 0.04), roughness=0.22)
+  | group("fox/head")
+eye_r = sphere(4.6, segs=20, rings=12, at=(12, -94, 146))
+  | mat("eye", color=(0.22, 0.12, 0.04), roughness=0.22)
+  | group("fox/head")
+pupil_l = sphere(2.1, segs=12, rings=8, at=(-12.2, -97.6, 146.2))
+  | mat("pupil", color=(0.02, 0.02, 0.02), roughness=0.18)
+  | group("fox/head")
+pupil_r = sphere(2.1, segs=12, rings=8, at=(12.2, -97.6, 146.2))
+  | mat("pupil", color=(0.02, 0.02, 0.02), roughness=0.18)
+  | group("fox/head")
+
+# Ears rise from the top of the skull. Cone `at` is the centre, so bases sink into the head.
+ear_l = cone(10, 1.0, 42, segs=18, at=(-14, -58, 186))
+  | rot(2, 0, -8)
+  | mat("fox_fur", color=fur, roughness=0.84)
+  | group("fox/head")
+  | intent("seated")
+ear_r = cone(10, 1.0, 42, segs=18, at=(14, -58, 186))
+  | rot(2, 0, 8)
+  | mat("fox_fur", color=fur, roughness=0.84)
+  | group("fox/head")
+  | intent("seated")
+ear_in_l = cone(5.5, 0.5, 26, segs=14, at=(-13.5, -62, 184))
+  | rot(2, 0, -8)
+  | mat("ear_inner", color=(0.62, 0.32, 0.24), roughness=0.7)
+  | group("fox/head")
+  | intent("reveal")
+ear_in_r = cone(5.5, 0.5, 26, segs=14, at=(13.5, -62, 184))
+  | rot(2, 0, 8)
+  | mat("ear_inner", color=(0.62, 0.32, 0.24), roughness=0.7)
+  | group("fox/head")
+  | intent("reveal")
+
+# Tail leaves the rump, sweeps right, then curls across in front of the paws.
+_tail_path = bezier([
+  (6, 98, 48),
+  (48, 78, 32),
+  (70, 28, 24),
+  (58, -28, 20),
+  (28, -78, 18),
+  (-8, -102, 18),
+  (-42, -88, 18),
+  (-58, -58, 20)
+], segs=40)
+
+tail = sweep(circle2d(13, segs=18), _tail_path, scales=[0.75, 1.2, 1.4, 1.3, 1.1, 0.9, 0.7, 0.4], cap="round")
+  | mat("fox_fur", color=fur, roughness=0.88)
+  | group("fox/tail")
+  | intent("seated")
+
+tail_tip = sweep(circle2d(8, segs=14), bezier([
+  (-46, -82, 19),
+  (-56, -66, 20),
+  (-62, -52, 21)
+], segs=14), scales=[0.85, 0.6, 0.2], cap="round_tip")
+  | mat("cream_tail_tip", color=cream, roughness=0.86)
+  | group("fox/tail")
+  | intent("reveal")
+
+tail_base = ellipsoid(18, 24, 16, at=(4, 96, 46))
+  | mat("fox_fur_dark", color=fur_dark, roughness=0.88)
+  | group("fox/tail")
+  | intent("seated")
