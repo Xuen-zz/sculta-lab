@@ -885,13 +885,22 @@ fn collect_model_assets(dir: &Path, models: &mut Vec<Value>) {
         };
         let relative = relative.to_string_lossy().replace('\\', "/");
         let trimmed = relative.strip_prefix("models/").unwrap_or(&relative);
-        let name = Path::new(trimmed)
+        let file_name = Path::new(trimmed)
+            .file_name()
+            .and_then(|value| value.to_str())
+            .unwrap_or(trimmed);
+        let parent_name = Path::new(trimmed)
             .parent()
             .and_then(|parent| parent.file_name())
             .and_then(|value| value.to_str())
-            .filter(|value| !value.is_empty())
-            .unwrap_or(trimmed)
-            .to_string();
+            .filter(|value| !value.is_empty());
+        let name = if ext == "sculta" {
+            parent_name.unwrap_or(file_name).to_string()
+        } else if let Some(parent) = parent_name {
+            format!("{parent}/{file_name}")
+        } else {
+            file_name.to_string()
+        };
         models.push(json!({
             "path": relative,
             "name": name,
@@ -914,12 +923,28 @@ fn list_runs() -> Vec<Value> {
         }
         let id = entry.file_name().to_string_lossy().to_string();
         let script = path.join("script.txt");
+        let mut glbs = Vec::new();
+        if let Ok(files) = fs::read_dir(&path) {
+            for file in files.flatten() {
+                let file_path = file.path();
+                let ext = file_path
+                    .extension()
+                    .and_then(|ext| ext.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                if ext != "glb" || !file_path.is_file() {
+                    continue;
+                }
+                let file_name = file.file_name().to_string_lossy().to_string();
+                glbs.push(format!("logs/runs/{id}/{file_name}"));
+            }
+        }
+        glbs.sort();
         let glb = path.join("model.glb");
-        if !script.is_file() && !glb.is_file() {
+        if !script.is_file() && glbs.is_empty() {
             continue;
         }
         let script_rel = format!("logs/runs/{id}/script.txt");
-        let glb_rel = format!("logs/runs/{id}/model.glb");
         runs.push(json!({
             "id": id,
             "name": id,
@@ -927,7 +952,8 @@ fn list_runs() -> Vec<Value> {
             "kind": "run",
             "group": "logs/runs",
             "script": if script.is_file() { json!(script_rel) } else { Value::Null },
-            "glb": if glb.is_file() { json!(glb_rel) } else { Value::Null },
+            "glb": if glb.is_file() { json!(format!("logs/runs/{id}/model.glb")) } else { Value::Null },
+            "glbs": glbs,
         }));
     }
     runs

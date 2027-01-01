@@ -621,7 +621,7 @@ function renderExportCheck(check, displayedTriangles) {
 
 function assetMatches(item, query) {
   if (!query) return true;
-  const hay = `${item.name || ""} ${item.path || ""}`.toLowerCase();
+  const hay = `${item.name || ""} ${item.path || ""} ${item.glb || ""} ${item.script || ""} ${(item.glbs || []).join(" ")}`.toLowerCase();
   return hay.includes(query);
 }
 
@@ -655,10 +655,33 @@ function renderAssetList() {
       name.textContent = item.name || item.path;
       const path = document.createElement("span");
       path.className = "asset-path";
-      path.textContent = item.path || "";
+      path.textContent = item.kind === "run" && item.glb ? item.glb : (item.path || "");
       button.append(name, path);
       button.addEventListener("click", () => loadAsset(item));
       group.append(button);
+      const glbs = item.glbs || (item.glb ? [item.glb] : []);
+      if (item.kind === "run") {
+        for (const glbPathValue of glbs) {
+          const glbButton = document.createElement("button");
+          glbButton.type = "button";
+          glbButton.className = "asset-item asset-glb";
+          glbButton.dataset.path = glbPathValue;
+          const glbName = document.createElement("span");
+          glbName.className = "asset-name";
+          glbName.textContent = glbPathValue.split("/").pop();
+          const glbPath = document.createElement("span");
+          glbPath.className = "asset-path";
+          glbPath.textContent = glbPathValue;
+          glbButton.append(glbName, glbPath);
+          glbButton.addEventListener("click", () => loadAsset({
+            name: glbPathValue.split("/").pop(),
+            path: glbPathValue,
+            glb: glbPathValue,
+            kind: "glb",
+          }));
+          group.append(glbButton);
+        }
+      }
     }
     assetListEl.append(group);
   }
@@ -679,13 +702,36 @@ async function refreshModelList() {
 async function loadAsset(item) {
   if (!item) return;
   setStatus(`正在载入 ${item.name || item.path}…`, false);
-  if (item.kind === "sculta" || (item.script && item.kind !== "glb")) {
-    if (item.kind === "run" && item.script) {
+  if (item.kind === "glb" || item.kind === "gltf") {
+    const filePath = item.glb || item.path;
+    const buffer = await fetch(`/lab-file?path=${encodeURIComponent(filePath)}`).then((res) => {
+      if (!res.ok) throw new Error("无法读取模型文件");
+      return res.arrayBuffer();
+    });
+    await showExternalGlb(item.name || filePath, buffer);
+    return;
+  }
+  if (item.kind === "run") {
+    if (item.script) {
       const script = await fetch(`/lab-file?path=${encodeURIComponent(item.script)}`).then((res) => res.text());
       await recompute({ name: item.name, script_path: item.script, script });
       return;
     }
+    if (item.glb) {
+      item = { name: item.glb.split("/").pop(), path: item.glb, glb: item.glb, kind: "glb" };
+    }
+  }
+  if (item.kind === "sculta") {
     await recompute({ path: item.path });
+    return;
+  }
+  if (item.kind === "glb" || item.kind === "gltf") {
+    const filePath = item.glb || item.path;
+    const buffer = await fetch(`/lab-file?path=${encodeURIComponent(filePath)}`).then((res) => {
+      if (!res.ok) throw new Error("无法读取模型文件");
+      return res.arrayBuffer();
+    });
+    await showExternalGlb(item.name || filePath, buffer);
     return;
   }
   const filePath = item.glb || item.path;
