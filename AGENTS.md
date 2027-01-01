@@ -18,6 +18,36 @@
 - 对上游只有拉取权限。不要向 `wrong-nebula/sculta` 推送，不要改子模块里的源码。
 - 不要使用名称相近的 `https://github.com/ndbs-prj/sculta`。
 
+## 外部智能体一次构建
+
+项目自己的代码用 Rust。外部智能体的建模规则、坐标和示例脚本见 [`AGENT_GUIDE.md`](AGENT_GUIDE.md)。
+
+先编译钉住的引擎，再编译本仓库的 `game-sculta`：
+
+```bash
+git submodule update --init --recursive
+(cd vendor/sculta && cargo build --release --locked)
+cargo build --release
+```
+
+一次构建会执行脚本、做几何检查、导出 `model.glb`、渲染 `four_view.png`，并写运行记录：
+
+```bash
+./target/release/game-sculta build <script_path> --name <asset_name> --out <output_dir> --json
+```
+
+带 `--json` 时，标准输出只有 JSON 回执，调试日志在标准错误。每次构建写入 `logs/runs/<YYYYMMDD_HHMMSS>_<asset_name>/`，其中有 `script.txt`、`result.json`、`four_view.png` 和 `model.glb`。时间戳用机器时钟，本环境是 UTC。
+
+MCP：
+
+```bash
+./target/release/game-sculta mcp --root .
+```
+
+工具名是 `build_game_asset`。输入为 snake_case 的 `name`、类别 `category`、完整 `script`，以及默认 `false` 的 `allow_multi_part`。它和命令行走同一条构建路径，并在可以时返回四视图 PNG。
+
+钉住引擎的场景是右手系、Z 向上、前方为 `-Y`，默认单位是米。本仓库的游戏脚本使用 `units("mm")`。
+
 ## 获取源码并编译
 
 需要 Rust 1.82 或更新版本。当前钉住版本是 Sculta `0.6.0`。
