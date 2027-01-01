@@ -1,5 +1,7 @@
 use crate::bridge::{evaluate, load_script, EvalErr, EvalOk};
-use serde_json::json;
+use crate::faces::face_map;
+use crate::params::{merge_ranges, params_json, parse_top_params, set_param, Param};
+use serde_json::{json, Value};
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -9,15 +11,22 @@ use std::thread;
 
 const DEFAULT_ADDR: &str = "127.0.0.1:8765";
 const CAMERA_SCRIPT: &str = "models/vintage-camera/model.sculta";
+const BICYCLE_SCRIPT: &str = "models/vintage-bicycle/model.sculta";
+const MAX_BODY: usize = 1_000_000;
 
 struct WebState {
+    name: String,
+    script_path: String,
+    script: String,
     glb: Vec<u8>,
-    status: serde_json::Value,
+    status: Value,
+    faces: Value,
+    param_baseline: Vec<Param>,
 }
 
 pub fn serve() {
     let addr = std::env::var("SCULTA_VIEWER_ADDR").unwrap_or_else(|_| DEFAULT_ADDR.to_string());
-    let state = Arc::new(Mutex::new(load_camera()));
+    let state = Arc::new(Mutex::new(load_named("复古相机", CAMERA_SCRIPT)));
     let listener = TcpListener::bind(&addr).unwrap_or_else(|err| {
         panic!("无法在 {addr} 启动本地查看页：{err}");
     });
@@ -39,79 +48,116 @@ pub fn serve() {
     }
 }
 
-fn load_camera() -> WebState {
-    match load_script(CAMERA_SCRIPT) {
-        Ok(script) => match evaluate(&script) {
-            Ok(EvalOk {
-                glb,
-                engine_ms,
-                triangles,
-                vertices,
-                inspect_text,
-            }) => WebState {
+fn load_named(name: &str, relative: &str) -> WebState {
+    match load_script(relative) {
+        Ok(script) => evaluate_script(name, relative, script),
+        Err(message) => WebState {
+            name: name.to_string(),
+            script_path: relative.to_string(),
+            script: String::new(),
+            glb: Vec::new(),
+            status: json!({
+                "ok": false,
+                "name": name,
+                "script_path": relative,
+                "error": message,
+            }),
+            faces: json!({ "count": 0, "faces": [] }),
+            param_baseline: Vec::new(),
+        },
+    }
+}
+
+fn evaluate_script(name: &str, relative: &str, script: String) -> WebState {
+    evaluate_script_with_baseline(name, relative, script, None)
+}
+
+fn evaluate_script_with_baseline(
+    name: &str,
+    relative: &str,
+    script: String,
+    baseline: Option<Vec<Param>>,
+) -> WebState {
+    let parsed = parse_top_params(&script);
+    let param_baseline = baseline.unwrap_or_else(|| parsed.clone());
+    let params = merge_ranges(&parsed, &param_baseline);
+    match evaluate(&script) {
+        Ok(EvalOk {
+            glb,
+            engine_ms,
+            triangles,
+            vertices,
+            inspect_text,
+            parts,
+        }) => {
+            let faces = face_map(&glb, &parts).unwrap_or_else(|err| {
+                json!({ "count": 0, "faces": [], "error": err })
+            });
+            WebState {
+                name: name.to_string(),
+                script_path: relative.to_string(),
+                script: script.clone(),
                 glb,
                 status: json!({
                     "ok": true,
-                    "name": "复古相机",
-                    "script": CAMERA_SCRIPT,
+                    "name": name,
+                    "script_path": relative,
+                    "script": script,
                     "engine_ms": engine_ms,
                     "triangles": triangles,
                     "vertices": vertices,
                     "inspect_text": inspect_text,
+                    "params": params_json(&params),
+                    "face_count": faces.get("count").cloned().unwrap_or(json!(0)),
                 }),
-            },
-            Err(EvalErr { engine_ms, message }) => WebState {
-                glb: Vec::new(),
-                status: json!({
-                    "ok": false,
-                    "name": "复古相机",
-                    "script": CAMERA_SCRIPT,
-                    "engine_ms": engine_ms,
-                    "error": message,
-                }),
-            },
-        },
-        Err(message) => WebState {
+                faces,
+                param_baseline,
+            }
+        }
+        Err(EvalErr { engine_ms, message }) => WebState {
+            name: name.to_string(),
+            script_path: relative.to_string(),
+            script: script.clone(),
             glb: Vec::new(),
             status: json!({
                 "ok": false,
-                "name": "复古相机",
-                "script": CAMERA_SCRIPT,
+                "name": name,
+                "script_path": relative,
+                "script": script,
+                "engine_ms": engine_ms,
                 "error": message,
+                "params": params_json(&params),
             }),
+            faces: json!({ "count": 0, "faces": [] }),
+            param_baseline,
         },
     }
 }
 
 fn handle_client(mut stream: TcpStream, state: &Mutex<WebState>) -> std::io::Result<()> {
-    let mut buf = [0u8; 8192];
-    let n = stream.read(&mut buf)?;
-    if n == 0 {
-        return Ok(());
-    }
-    let request = String::from_utf8_lossy(&buf[..n]);
-    let mut lines = request.lines();
-    let request_line = lines.next().unwrap_or("");
-    let mut parts = request_line.split_whitespace();
-    let method = parts.next().unwrap_or("");
-    let target = parts.next().unwrap_or("/");
-    let path = target.split('?').next().unwrap_or("/");
+    let request = read_request(&mut stream)?;
+    let path = request.path.split('?').next().unwrap_or("/");
+    let head_only = request.method == "HEAD";
 
-    if method != "GET" && method != "HEAD" {
+    if request.method != "GET" && request.method != "HEAD" && request.method != "POST" {
         return write_response(
             &mut stream,
             405,
             "text/plain; charset=utf-8",
             b"method not allowed",
-            method == "HEAD",
+            head_only,
         );
     }
 
-    match path {
-        "/" | "/index.html" => serve_file(&mut stream, web_root().join("index.html"), method == "HEAD"),
-        "/app.js" => serve_file(&mut stream, web_root().join("app.js"), method == "HEAD"),
-        "/favicon.ico" => write_response(&mut stream, 204, "image/x-icon", b"", method == "HEAD"),
-        "/status.json" => {
+    match (request.method.as_str(), path) {
+        ("GET" | "HEAD", "/" | "/index.html") => {
+            serve_file(&mut stream, web_root().join("index.html"), head_only)
+        }
+        ("GET" | "HEAD", "/app.js") => serve_file(&mut stream, web_root().join("app.js"), head_only),
+        ("GET" | "HEAD", "/favicon.ico") => {
+            write_response(&mut stream, 204, "image/x-icon", b"", head_only)
+        }
+        ("GET" | "HEAD", "/status.json") => {
             let body = {
                 let guard = state.lock().expect("web state");
                 serde_json::to_vec(&guard.status).unwrap_or_else(|_| b"{}".to_vec())
@@ -121,10 +167,23 @@ fn handle_client(mut stream: TcpStream, state: &Mutex<WebState>) -> std::io::Res
                 200,
                 "application/json; charset=utf-8",
                 &body,
-                method == "HEAD",
+                head_only,
             )
         }
-        "/model.glb" => {
+        ("GET" | "HEAD", "/faces.json") => {
+            let body = {
+                let guard = state.lock().expect("web state");
+                serde_json::to_vec(&guard.faces).unwrap_or_else(|_| b"{}".to_vec())
+            };
+            write_response(
+                &mut stream,
+                200,
+                "application/json; charset=utf-8",
+                &body,
+                head_only,
+            )
+        }
+        ("GET" | "HEAD", "/model.glb") => {
             let body = {
                 let guard = state.lock().expect("web state");
                 guard.glb.clone()
@@ -135,30 +194,146 @@ fn handle_client(mut stream: TcpStream, state: &Mutex<WebState>) -> std::io::Res
                     503,
                     "text/plain; charset=utf-8",
                     "模型尚未生成".as_bytes(),
-                    method == "HEAD",
+                    head_only,
                 )
             } else {
-                write_response(
-                    &mut stream,
-                    200,
-                    "model/gltf-binary",
-                    &body,
-                    method == "HEAD",
-                )
+                write_response(&mut stream, 200, "model/gltf-binary", &body, head_only)
             }
         }
-        other if other.starts_with("/vendor/") => {
+        ("POST", "/recompute") => {
+            let next = recompute_from_body(state, &request.body);
+            let code = if next.get("ok").and_then(Value::as_bool) == Some(true) {
+                200
+            } else {
+                400
+            };
+            let body = serde_json::to_vec(&next).unwrap_or_else(|_| b"{}".to_vec());
+            write_response(
+                &mut stream,
+                code,
+                "application/json; charset=utf-8",
+                &body,
+                false,
+            )
+        }
+        ("GET" | "HEAD", other) if other.starts_with("/vendor/") => {
             let rel = other.trim_start_matches('/');
-            serve_file(&mut stream, web_root().join(rel), method == "HEAD")
+            serve_file(&mut stream, web_root().join(rel), head_only)
         }
         _ => write_response(
             &mut stream,
             404,
             "text/plain; charset=utf-8",
             b"not found",
-            method == "HEAD",
+            head_only,
         ),
     }
+}
+
+fn recompute_from_body(state: &Mutex<WebState>, body: &[u8]) -> Value {
+    let payload: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+    let (name, path, script, baseline) = {
+        let guard = state.lock().expect("web state");
+        (
+            guard.name.clone(),
+            guard.script_path.clone(),
+            guard.script.clone(),
+            guard.param_baseline.clone(),
+        )
+    };
+
+    let loaded = if let Some(model) = payload.get("model").and_then(Value::as_str) {
+        match model {
+            "camera" => load_named("复古相机", CAMERA_SCRIPT),
+            "bicycle" => load_named("复古自行车", BICYCLE_SCRIPT),
+            other => {
+                return json!({ "ok": false, "error": format!("未知模型 {other}") });
+            }
+        }
+    } else {
+        let mut next_script = payload
+            .get("script")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .unwrap_or(script);
+        if let Some(set) = payload.get("set").and_then(Value::as_object) {
+            for (key, value) in set {
+                let Some(number) = value.as_f64() else {
+                    return json!({ "ok": false, "error": format!("{key} 不是数值") });
+                };
+                match set_param(&next_script, key, number) {
+                    Ok(updated) => next_script = updated,
+                    Err(err) => return json!({ "ok": false, "error": err }),
+                }
+            }
+        }
+        let keep_baseline = payload.get("script").is_none();
+        evaluate_script_with_baseline(
+            &name,
+            &path,
+            next_script,
+            if keep_baseline { Some(baseline) } else { None },
+        )
+    };
+
+    let status = loaded.status.clone();
+    *state.lock().expect("web state") = loaded;
+    status
+}
+
+struct HttpRequest {
+    method: String,
+    path: String,
+    body: Vec<u8>,
+}
+
+fn read_request(stream: &mut TcpStream) -> std::io::Result<HttpRequest> {
+    let mut buf = Vec::new();
+    let mut tmp = [0u8; 4096];
+    loop {
+        let n = stream.read(&mut tmp)?;
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(&tmp[..n]);
+        if buf.windows(4).any(|window| window == b"\r\n\r\n") {
+            break;
+        }
+        if buf.len() > 64 * 1024 {
+            break;
+        }
+    }
+    let header_end = buf
+        .windows(4)
+        .position(|window| window == b"\r\n\r\n")
+        .map(|idx| idx + 4)
+        .unwrap_or(buf.len());
+    let header_text = String::from_utf8_lossy(&buf[..header_end]);
+    let mut lines = header_text.lines();
+    let request_line = lines.next().unwrap_or("");
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or("").to_string();
+    let path = parts.next().unwrap_or("/").to_string();
+    let mut content_length = 0usize;
+    for line in lines {
+        let lower = line.to_ascii_lowercase();
+        if let Some(value) = lower.strip_prefix("content-length:") {
+            content_length = value.trim().parse().unwrap_or(0);
+        }
+    }
+    if content_length > MAX_BODY {
+        content_length = MAX_BODY;
+    }
+    let mut body = buf[header_end..].to_vec();
+    while body.len() < content_length {
+        let n = stream.read(&mut tmp)?;
+        if n == 0 {
+            break;
+        }
+        body.extend_from_slice(&tmp[..n]);
+    }
+    body.truncate(content_length);
+    Ok(HttpRequest { method, path, body })
 }
 
 fn web_root() -> PathBuf {
@@ -214,6 +389,7 @@ fn write_response(
     let reason = match status {
         200 => "OK",
         204 => "No Content",
+        400 => "Bad Request",
         404 => "Not Found",
         405 => "Method Not Allowed",
         503 => "Service Unavailable",

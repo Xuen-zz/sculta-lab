@@ -13,6 +13,7 @@ pub struct EvalOk {
     pub triangles: u64,
     pub vertices: u64,
     pub inspect_text: String,
+    pub parts: Value,
 }
 
 #[derive(Clone, Debug)]
@@ -149,12 +150,19 @@ pub fn evaluate(script: &str) -> Result<EvalOk, EvalErr> {
         });
     }
 
+    let parts = eval_json
+        .as_ref()
+        .and_then(|value| value.get("parts"))
+        .cloned()
+        .unwrap_or(Value::Null);
+
     Ok(EvalOk {
         glb,
         engine_ms,
         triangles,
         vertices,
         inspect_text,
+        parts,
     })
 }
 

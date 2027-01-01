@@ -5,6 +5,10 @@ import { RoomEnvironment } from "/vendor/three/examples/jsm/environments/RoomEnv
 
 const viewport = document.getElementById("viewport");
 const statusEl = document.getElementById("status");
+const paramsEl = document.getElementById("params");
+const scriptEl = document.getElementById("script");
+const selectorEl = document.getElementById("selector");
+const pickMetaEl = document.getElementById("pick-meta");
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xd5dbe3);
@@ -50,6 +54,32 @@ grid.name = "ground";
 scene.add(grid);
 scene.add(new THREE.AxesHelper(0.12));
 
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+const highlightMaterial = new THREE.MeshBasicMaterial({
+  color: 0xffb020,
+  transparent: true,
+  opacity: 0.55,
+  side: THREE.DoubleSide,
+  depthTest: true,
+});
+const normalMaterial = new THREE.MeshNormalMaterial();
+const wireMaterial = new THREE.MeshBasicMaterial({
+  color: 0x1f2937,
+  wireframe: true,
+});
+
+let modelRoot = null;
+let highlight = null;
+let faceIndex = new Map();
+let renderMode = "solid";
+let currentSelector = "";
+let debounceTimer = 0;
+let requestSeq = 0;
+let pointerDown = null;
+let fittedRadius = 0.2;
+let modelCenter = new THREE.Vector3();
+
 function resize() {
   const width = viewport.clientWidth;
   const height = Math.max(viewport.clientHeight, 1);
@@ -58,52 +88,263 @@ function resize() {
   renderer.setSize(width, height, false);
 }
 
+function setStatus(text, isError) {
+  statusEl.textContent = text;
+  statusEl.style.color = isError ? "#b42318" : "#334155";
+}
+
+function clearHighlight() {
+  if (highlight) {
+    scene.remove(highlight);
+    highlight.geometry.dispose();
+    highlight = null;
+  }
+}
+
+function clearModel() {
+  clearHighlight();
+  if (!modelRoot) return;
+  scene.remove(modelRoot);
+  modelRoot.traverse((obj) => {
+    if (obj.isMesh) {
+      obj.geometry.dispose();
+      const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const material of materials) material.dispose();
+    }
+  });
+  modelRoot = null;
+}
+
 function fitCamera(object) {
   const box = new THREE.Box3().setFromObject(object);
   const size = box.getSize(new THREE.Vector3());
-  const center = box.getCenter(new THREE.Vector3());
-  const radius = Math.max(size.length() * 0.5, 0.02);
+  modelCenter = box.getCenter(new THREE.Vector3());
+  fittedRadius = Math.max(size.length() * 0.5, 0.02);
   const ground = scene.getObjectByName("ground");
-  if (ground) {
-    ground.position.y = box.min.y;
-  }
-  controls.target.copy(center);
+  if (ground) ground.position.y = box.min.y;
+  setView("iso");
+}
+
+function setView(name) {
+  const radius = fittedRadius;
+  controls.target.copy(modelCenter);
   camera.near = Math.max(radius / 100, 0.0005);
   camera.far = radius * 40;
-  camera.position.copy(center).add(new THREE.Vector3(radius * 1.6, radius * 1.05, radius * 2.1));
+  const offset = {
+    front: new THREE.Vector3(0, 0, radius * 2.6),
+    right: new THREE.Vector3(radius * 2.6, 0, 0),
+    top: new THREE.Vector3(0, radius * 2.6, 0.001),
+    iso: new THREE.Vector3(radius * 1.6, radius * 1.05, radius * 2.1),
+  }[name] || new THREE.Vector3(radius * 1.6, radius * 1.05, radius * 2.1);
+  camera.position.copy(modelCenter).add(offset);
+  camera.up.set(0, 1, 0);
+  if (name === "top") camera.up.set(0, 0, -1);
   camera.updateProjectionMatrix();
   controls.minDistance = radius * 0.35;
   controls.maxDistance = radius * 12;
   controls.update();
 }
 
-function setStatus(text, isError) {
-  statusEl.textContent = text;
-  statusEl.style.color = isError ? "#b42318" : "#334155";
+function applyMode(mode) {
+  renderMode = mode;
+  if (!modelRoot) return;
+  modelRoot.traverse((obj) => {
+    if (!obj.isMesh || obj.userData.skipMode) return;
+    if (!obj.userData.solidMaterial) obj.userData.solidMaterial = obj.material;
+    if (mode === "wire") obj.material = wireMaterial;
+    else if (mode === "normals") obj.material = normalMaterial;
+    else obj.material = obj.userData.solidMaterial;
+  });
 }
 
-async function loadModel() {
-  const status = await fetch("/status.json").then((res) => res.json());
+function renderParams(params) {
+  paramsEl.innerHTML = "";
+  for (const param of params || []) {
+    const label = document.createElement("label");
+    label.className = "param";
+    const name = document.createElement("span");
+    name.textContent = param.name;
+    const slider = document.createElement("input");
+    slider.type = "range";
+    slider.min = param.min;
+    slider.max = param.max;
+    slider.step = param.step;
+    slider.value = param.value;
+    slider.dataset.name = param.name;
+    const value = document.createElement("span");
+    value.textContent = Number(param.value).toFixed(1);
+    slider.addEventListener("input", () => {
+      value.textContent = Number(slider.value).toFixed(1);
+      scheduleParam(param.name, Number(slider.value));
+    });
+    label.append(name, slider, value);
+    paramsEl.append(label);
+  }
+}
+
+function scheduleParam(name, value) {
+  window.clearTimeout(debounceTimer);
+  debounceTimer = window.setTimeout(() => {
+    recompute({ set: { [name]: value } });
+  }, 50);
+}
+
+async function recompute(body) {
+  const seq = ++requestSeq;
+  setStatus("正在重新计算…", false);
+  const response = await fetch("/recompute", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const status = await response.json();
+  if (seq !== requestSeq) return;
   if (!status.ok) {
-    setStatus(status.error || "载入失败", true);
+    setStatus(status.error || "计算失败", true);
     return;
   }
+  await showStatus(status, false);
+}
 
+async function showStatus(status, fit) {
+  scriptEl.value = status.script || "";
+  renderParams(status.params || []);
+  const faces = await fetch("/faces.json").then((res) => res.json());
+  faceIndex = new Map();
+  for (const face of faces.faces || []) {
+    faceIndex.set(`${face.node}#${face.tri}`, face);
+  }
   const loader = new GLTFLoader();
-  const gltf = await loader.loadAsync("/model.glb");
-  scene.add(gltf.scene);
-  fitCamera(gltf.scene);
+  const gltf = await loader.loadAsync(`/model.glb?ts=${Date.now()}`);
+  clearModel();
+  modelRoot = gltf.scene;
+  scene.add(modelRoot);
+  applyMode(renderMode);
+  if (fit) fitCamera(modelRoot);
+  currentSelector = "";
+  selectorEl.textContent = "尚未选择";
+  pickMetaEl.textContent = "";
   setStatus(
     `${status.name} · 引擎 ${Number(status.engine_ms).toFixed(2)} ms · 三角面 ${status.triangles} · 顶点 ${status.vertices}`,
     false,
   );
 }
 
+function meshNodeName(object) {
+  let current = object;
+  while (current) {
+    if (current.name) return current.name;
+    current = current.parent;
+  }
+  return "";
+}
+
+function highlightFace(hit, face) {
+  clearHighlight();
+  const geometry = hit.object.geometry;
+  const position = geometry.getAttribute("position");
+  const index = geometry.getIndex();
+  const selected = [];
+  const triCount = index ? index.count / 3 : position.count / 3;
+  for (let tri = 0; tri < triCount; tri += 1) {
+    const mapped = faceIndex.get(`${face.node}#${tri}`);
+    if (!mapped || mapped.selector !== face.selector) continue;
+    for (let corner = 0; corner < 3; corner += 1) {
+      const vertex = index ? index.getX(tri * 3 + corner) : tri * 3 + corner;
+      selected.push(position.getX(vertex), position.getY(vertex), position.getZ(vertex));
+    }
+  }
+  if (!selected.length) {
+    const tri = hit.faceIndex;
+    for (let corner = 0; corner < 3; corner += 1) {
+      const vertex = index ? index.getX(tri * 3 + corner) : tri * 3 + corner;
+      selected.push(position.getX(vertex), position.getY(vertex), position.getZ(vertex));
+    }
+  }
+  const highlightGeometry = new THREE.BufferGeometry();
+  highlightGeometry.setAttribute("position", new THREE.Float32BufferAttribute(selected, 3));
+  highlight = new THREE.Mesh(highlightGeometry, highlightMaterial);
+  highlight.userData.skipMode = true;
+  hit.object.updateWorldMatrix(true, false);
+  highlight.applyMatrix4(hit.object.matrixWorld);
+  scene.add(highlight);
+}
+
+function pickAt(event) {
+  if (!modelRoot) return;
+  const rect = renderer.domElement.getBoundingClientRect();
+  pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+  pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObject(modelRoot, true).filter((hit) => hit.object.isMesh);
+  if (!hits.length) return;
+  const hit = hits[0];
+  const node = meshNodeName(hit.object);
+  const face = faceIndex.get(`${node}#${hit.faceIndex}`) || {
+    node,
+    part: node,
+    tag: "side",
+    group: "",
+    selector: `${node}.side`,
+  };
+  currentSelector = face.selector;
+  selectorEl.textContent = face.selector;
+  pickMetaEl.textContent = face.group ? `零件 ${face.part} · 组 ${face.group} · ${face.tag}` : `零件 ${face.part} · ${face.tag}`;
+  highlightFace(hit, face);
+}
+
+renderer.domElement.addEventListener("pointerdown", (event) => {
+  pointerDown = { x: event.clientX, y: event.clientY, button: event.button };
+});
+renderer.domElement.addEventListener("pointerup", (event) => {
+  if (!pointerDown || pointerDown.button !== 0 || event.button !== 0) return;
+  const dx = event.clientX - pointerDown.x;
+  const dy = event.clientY - pointerDown.y;
+  pointerDown = null;
+  if (dx * dx + dy * dy > 16) return;
+  pickAt(event);
+});
+
+document.getElementById("load-camera").addEventListener("click", () => recompute({ model: "camera" }));
+document.getElementById("load-bicycle").addEventListener("click", () => recompute({ model: "bicycle" }));
+document.getElementById("recompute").addEventListener("click", () => recompute({ script: scriptEl.value }));
+document.getElementById("fit").addEventListener("click", () => {
+  if (modelRoot) fitCamera(modelRoot);
+});
+document.getElementById("copy-selector").addEventListener("click", async () => {
+  if (!currentSelector) return;
+  try {
+    await navigator.clipboard.writeText(currentSelector);
+    pickMetaEl.textContent = `已复制 ${currentSelector}`;
+  } catch (err) {
+    pickMetaEl.textContent = `请手动复制：${currentSelector}`;
+  }
+});
+for (const button of document.querySelectorAll("[data-view]")) {
+  button.addEventListener("click", () => setView(button.dataset.view));
+}
+for (const button of document.querySelectorAll("[data-mode]")) {
+  button.addEventListener("click", () => applyMode(button.dataset.mode));
+}
+window.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+    event.preventDefault();
+    recompute({ script: scriptEl.value });
+  }
+});
 window.addEventListener("resize", resize);
 resize();
-loadModel().catch((err) => {
-  setStatus(String(err), true);
-});
+
+fetch("/status.json")
+  .then((res) => res.json())
+  .then((status) => {
+    if (!status.ok) {
+      setStatus(status.error || "载入失败", true);
+      return;
+    }
+    return showStatus(status, true);
+  })
+  .catch((err) => setStatus(String(err), true));
 
 renderer.setAnimationLoop(() => {
   controls.update();

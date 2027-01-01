@@ -14,7 +14,7 @@
 
 上游 Sculta 在 [wrong-nebula/sculta](https://github.com/wrong-nebula/sculta)，只读。完整命令见上游文档，不要向该仓库推送。
 
-## 运行 Phase 1 查看器
+## 运行查看器
 
 先按 [`AGENTS.md`](AGENTS.md) 编译钉住的 Sculta。
 
@@ -32,4 +32,4 @@ cargo run -p sculta-viewer --release
 cargo run -p sculta-viewer --release -- --web
 ```
 
-然后打开 http://127.0.0.1:8765/ 。页面显示复古相机，可环绕、缩放和平移。
+然后打开 http://127.0.0.1:8765/ 。页面显示复古相机，可环绕、缩放和平移。Phase 2 会显示顶部数值参数滑条，单击面后给出可复制的语义选择器。

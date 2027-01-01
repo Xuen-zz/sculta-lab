@@ -1,4 +1,6 @@
 mod bridge;
+mod faces;
+mod params;
 mod web;
 
 use bridge::{evaluate, load_script, EvalErr, EvalOk};

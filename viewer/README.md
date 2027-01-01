@@ -1,4 +1,4 @@
-# Sculta 模型查看器（Phase 1）
+# Sculta 模型查看器
 
 这是本仓库的查看器。桥接和服务用 Rust 编写。桌面界面继续用 Rust。本地网页只作为查看器，由同一个 Rust 进程提供。
 
@@ -22,6 +22,8 @@ cargo run -p sculta-viewer --release -- --web
 
 打开 http://127.0.0.1:8765/ 。启动时载入 `models/vintage-camera/model.sculta`。左键拖拽环绕，滚轮缩放，右键拖拽平移。可用环境变量 `SCULTA_VIEWER_ADDR` 改监听地址，默认 `127.0.0.1:8765`。
 
+Phase 2：左侧滑条对应脚本顶部的数值变量。拖动后 50ms 防抖，再由 Rust 桥接重新计算。单击视口中的面会高亮，右侧显示选择器，例如 `top_plate.top`，并可复制。
+
 ## 操作
 
 - 左侧编辑 `.sculta` 脚本，Ctrl+S 重新计算
@@ -31,4 +33,4 @@ cargo run -p sculta-viewer --release -- --web
 - 渲染模式：PBR 实体、线框、法线
 - 底部状态栏显示引擎耗时、三角面数、顶点数和原始 inspect 文本
 
-当前路线图只做 Phase 1，见仓库根目录 [`ROADMAP.md`](../ROADMAP.md)。
+当前路线图进行到 Phase 2，见仓库根目录 [`ROADMAP.md`](../ROADMAP.md)。

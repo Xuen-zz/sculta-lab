@@ -2,21 +2,21 @@
 
 本仓库自己的代码用 Rust 编写。桥接和服务保持 Rust。本地网页可以作为查看器，由 Rust 进程在本机提供。
 
-当前只进行 **Phase 1**。Phase 2、3、4 尚未开始。
+Phase 1 已完成。当前进行 **Phase 2**。Phase 3、4 尚未开始。
 
-验收脚本：`models/vintage-camera/model.sculta` 或 `models/vintage-bicycle/model.sculta`。一次做一到两项 Phase 1 工作，用相机或自行车脚本验收，再提交。
+验收脚本：`models/vintage-camera/model.sculta` 或 `models/vintage-bicycle/model.sculta`。
 
-## Phase 1 — MVP（进行中）
+## Phase 1 — MVP（已完成）
 
 - 桥接采用方案 A：本地 Rust 程序调用已编译的 `sculta` 二进制。把脚本交给引擎，取回 GLB，以及耗时、三角面数、顶点数和原始 inspect/eval 文本。只有方案 A 无法运行时，才考虑把 Sculta 编成 WASM。
 - Rust 视口：环绕、缩放、平移；一键前视、右视、顶视、ISO；渲染模式为 PBR 实体、线框、法线；世界坐标轴；地面网格；按包围盒适配窗口。
 - 左侧简易代码编辑器。Ctrl+S 重新计算。底部状态栏显示引擎耗时（毫秒）、三角面数、顶点数，以及原始拓扑/inspect 信息。
 - 不做 AI 对话、参数滑条、面拾取和时间线。
 
-## Phase 2 — 未开始
+## Phase 2 — 进行中
 
-- 从数值变量生成参数滑条，50ms 防抖。
-- 视口面拾取，并映射到 Sculta 语义选择器。
+- 从脚本顶部的数值变量生成参数滑条，50ms 防抖后经 Rust 桥接重新计算。
+- 导出网格时附上面映射。视口点选面后高亮，并显示可复制的 Sculta 语义选择器。
 
 ## Phase 3 — 未开始
 
