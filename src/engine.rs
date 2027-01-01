@@ -24,12 +24,22 @@ pub fn eval_scene(
         ));
     }
 
-    let lint_warnings = lint::lint_script(script_text);
+    let lint_warnings = lint::lint_script_with_options(script_text, true);
     let prepared = prepare_eval_script(script_path, script_text, work_dir)?;
 
     let output = Command::new(&bin)
         .args([
-            "eval", "--strict", "--scene", "--json", "--view", "quad", "--size", "1024", "--out",
+            "eval",
+            "--strict",
+            "--scene",
+            "--json",
+            "--game-ready",
+            "--align-root-base",
+            "--view",
+            "quad",
+            "--size",
+            "1024",
+            "--out",
         ])
         .arg(glb)
         .arg("--render")

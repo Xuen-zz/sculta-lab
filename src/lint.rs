@@ -11,6 +11,11 @@ pub struct LintWarning {
 }
 
 pub fn lint_script(source: &str) -> Vec<LintWarning> {
+    lint_script_with_options(source, false)
+}
+
+/// When `game_ready` is true, the engine fills missing UVs, so `missing_uv_pipeline` is omitted.
+pub fn lint_script_with_options(source: &str, game_ready: bool) -> Vec<LintWarning> {
     let mut warnings = Vec::new();
     let mut saw_uv = false;
     let mut last_code_line = 1u32;
@@ -56,7 +61,7 @@ pub fn lint_script(source: &str) -> Vec<LintWarning> {
         }
     }
 
-    if !saw_uv {
+    if !saw_uv && !game_ready {
         warnings.push(LintWarning {
             code: "missing_uv_pipeline".into(),
             line: last_code_line,

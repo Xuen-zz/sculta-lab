@@ -6,7 +6,9 @@ The original packaging request asked for a filled-in template. That template fil
 
 ## Engine frame
 
-Verified against the pinned engine `36d0cfe89252ebdfd3bd8918f3783af2e897d275`:
+The committed submodule pointer is the upstream pin `36d0cfe89252ebdfd3bd8918f3783af2e897d275`. This lab checkout builds the local engine branch `local/bevel-pro-stress` at `cf1f5f27bb6e70d99ae9093251c5fd548e992177`. That local commit is recorded in `vendor/SCULTA_PIN.md` and has not been pushed to `wrong-nebula/sculta`.
+
+Verified against the local engine branch built from that pin:
 
 | Item | Sculta 0.6.0 |
 | --- | --- |
@@ -28,9 +30,13 @@ Build the pinned engine and this wrapper from the repository root:
 
 ```bash
 git submodule update --init --recursive
+# Keep the local engine branch checked out. Do not push it to wrong-nebula/sculta.
+git -C vendor/sculta rev-parse HEAD   # cf1f5f27bb6e70d99ae9093251c5fd548e992177 on this checkout
 (cd vendor/sculta && cargo build --release --locked)
 cargo build --release
 ```
+
+`game-sculta build` calls `sculta eval --game-ready --align-root-base`. Missing UVs are filled by the engine, so the build does not warn `missing_uv_pipeline`.
 
 One call evaluates the script, checks geometry, writes `model.glb`, renders `four_view.png`, and records the trace:
 
@@ -120,19 +126,20 @@ Every category expects a watertight solid.
 5. **A-pose and hinge separation.** A character or creature stays in A-pose. A lid, door, or limb that must hinge stays a separate named part, with the hinge axis clear of the surrounding solid.
 6. **Iterate, at most 3 times.** Build, read the receipt, look at `four_view.png`, then change the script. Stop after 3 build iterations unless the receipt still has errors.
 7. **Weighted smooth shading.** Every finished part uses `smooth(35, weighted=true)`. Do not call `flat()`. The prelude helper `pbr(...)` applies that shade after `mat`.
-8. **Hard-surface operators.** Use `bevel`, `inset`, `imprint`, and `mirror` for chamfers, recesses, panel lines, and symmetry. Prefer `armor_block`, `recess_panel`, and `seam_grid` from the prelude when they fit.
-9. **No thin extrude2d decals through sloped faces.** Do not cut a marking by extruding a thin 2D profile through a sloped face. Seat the mark with `imprint` or `inset` on the target face.
-10. **UV before export.** Call `unwrap()`, `uv()`, or `box_uv()`. A negative `scale` is not a mirror; call `mirror`.
+8. **Hard-surface operators.** Use `bevel`, `bevel_pro`, `inset`, `imprint`, and `mirror` for chamfers, recesses, panel lines, and symmetry. Prefer `armor_block`, `recess_panel`, and `seam_grid` from the prelude when they fit. `bevel_pro(edges, w, segs=2, shape=0.5, mode="width")` accepts `offset`, `width`, `depth`, and `percent`. `bevel_vert` bevels vertices. Both drop edges whose dihedral is under 1 degree, and fall back to `bevel` if the profiled operator fails.
+9. **No thin extrude2d decals through sloped faces.** Do not cut a marking by extruding a thin 2D profile through a sloped face. Seat the mark with `imprint` or `inset` on the target face, then paint the imprinted faces with `paint_decal` or `paint(..., faces="imprint")`. `mat(..., faces=)` also assigns a material to a face subset; the GLB writer splits one primitive per material.
+10. **UV before export.** `game-sculta build` passes `--game-ready`, which unwraps a mesh that has no UVs, falls back to `box_uv`, then writes Mikk tangents. A script may still call `unwrap()`, `uv()`, or `box_uv()`. A negative `scale` is not a mirror; call `mirror`.
 
 ## Few-shot example
 
-Hard-surface prelude example. Units are millimetres. The build already prepends `assets/game_prelude.sculta`, so `pbr`, `armor_block`, `recess_panel`, and `seam_grid` are in scope.
+Hard-surface prelude example. Units are millimetres. The build already prepends `assets/game_prelude.sculta`, so `pbr`, `armor_block`, `recess_panel`, `seam_grid`, and `paint_decal` are in scope.
 
 ```sculta
 units("mm")
 
 plate = box(48, 28, 8, z0=0)
 plate = plate | imprint([(-10, -4), (10, -4), (10, 4), (-10, 4)], faces=top)
+plate = plate | paint("mark", color=(0.75, 0.18, 0.12), faces="imprint")
 plate = plate | bevel(sharp, 1.2, segs=2)
 plate = recess_panel(plate, faces="max_z", amt=1.6, depth=-0.8)
 plate = seam_grid(plate, faces="inner", du=8, dv=6, w=0.35, d=0.15)

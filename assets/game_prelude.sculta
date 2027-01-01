@@ -11,3 +11,5 @@ def armor_block(sx, sy, sz, bevel_w=0.8) = box(sx, sy, sz, z0=0) | bevel(sharp, 
 def recess_panel(mesh, faces="max_z", amt=0.8, depth=-0.4) = mesh | inset(faces, amt, depth=depth) | smooth(35, weighted=true)
 
 def seam_grid(mesh, faces="max_z", du=8, dv=8, w=0.35, d=0.2) = mesh | add(grid_on(mesh, faces, du=du, dv=dv, w=w, d=d)) | smooth(35, weighted=true)
+
+def paint_decal(mesh, curves, faces="front", name="decal", color=(0.75, 0.18, 0.12)) = mesh | imprint(curves, faces=faces, closed=true) | paint(name, color=color, faces="imprint") | smooth(35, weighted=true)
