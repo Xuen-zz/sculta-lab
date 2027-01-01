@@ -1,0 +1,404 @@
+# Stylized compact desert buggy. Millimetres, Z-up, front toward +X.
+# Tubes are solid swept circles. Tire "tread" is instanced block lugs, not rubber grooves.
+# Suspension arms are posed solids; they are not a working linkage.
+units("mm")
+
+sand = (0.78, 0.58, 0.28)
+sand_dark = (0.58, 0.40, 0.16)
+cage_col = (0.11, 0.11, 0.12)
+rubber = (0.07, 0.07, 0.07)
+lug_col = (0.09, 0.09, 0.09)
+rim_col = (0.58, 0.59, 0.61)
+steel = (0.46, 0.48, 0.50)
+engine_col = (0.32, 0.34, 0.36)
+seat_col = (0.16, 0.14, 0.12)
+vinyl = (0.30, 0.23, 0.16)
+lamp = (0.96, 0.93, 0.70)
+arm_col = (0.20, 0.20, 0.22)
+spring_col = (0.74, 0.16, 0.10)
+
+front_x = 620.0
+rear_x = -680.0
+track = 640.0
+axle_z = 336.0
+lug_r = 314.0
+n_lugs = 16
+
+# --- Chassis and body: narrow tub so wheels and arms stay visible ---
+_side = fillet2d([
+  (-560, 250, 24),
+  (-520, 230, 18),
+  (700, 230, 20),
+  (790, 270, 26),
+  (760, 400, 30),
+  (500, 430, 24),
+  (300, 455, 20),
+  (140, 440, 16),
+  (-80, 420, 16),
+  (-240, 455, 20),
+  (-430, 520, 24),
+  (-570, 500, 26)
+], segs=6)
+body = extrude2d(_side, -250, 250, plane="xz")
+  | cut(box(500, 460, 260, at=(20, 0, 500)))
+  | mat("sand_paint", color=sand, metallic=0.12, roughness=0.48)
+  | group("buggy/body")
+  | intent("seated")
+
+floor = box(540, 420, 24, at=(-10, 0, 258))
+  | mat("floor", color=sand_dark, metallic=0.08, roughness=0.62)
+  | group("buggy/body")
+  | intent("seated")
+
+nose = box(160, 360, 64, at=(700, 0, 305))
+  | mat("sand_paint", color=sand, metallic=0.12, roughness=0.48)
+  | group("buggy/body")
+  | intent("seated")
+
+dash = box(64, 400, 80, at=(230, 0, 500))
+  | mat("dash", color=cage_col, metallic=0.15, roughness=0.55)
+  | group("buggy/body")
+  | intent("seated")
+
+# Short rocker panels, still inside the tire track
+skirt_l = box(780, 28, 56, at=(-20, 258, 258))
+  | mat("skirt", color=sand_dark, metallic=0.1, roughness=0.55)
+  | group("buggy/body")
+  | intent("seated")
+skirt_r = box(780, 28, 56, at=(-20, -258, 258))
+  | mat("skirt", color=sand_dark, metallic=0.1, roughness=0.55)
+  | group("buggy/body")
+  | intent("seated")
+
+# Fender flares: thick arches sitting over each tire
+fender_fl = arc_tube(center=(front_x, track, axle_z), rx=372, rz=372, start=18, end=162, r=28, segs=28)
+  | mat("fender", color=sand, metallic=0.12, roughness=0.48)
+  | group("buggy/body")
+  | intent("seated")
+fender_fr = arc_tube(center=(front_x, -track, axle_z), rx=372, rz=372, start=18, end=162, r=28, segs=28)
+  | mat("fender", color=sand, metallic=0.12, roughness=0.48)
+  | group("buggy/body")
+  | intent("seated")
+fender_rl = arc_tube(center=(rear_x, track, axle_z), rx=372, rz=372, start=18, end=162, r=28, segs=28)
+  | mat("fender", color=sand, metallic=0.12, roughness=0.48)
+  | group("buggy/body")
+  | intent("seated")
+fender_rr = arc_tube(center=(rear_x, -track, axle_z), rx=372, rz=372, start=18, end=162, r=28, segs=28)
+  | mat("fender", color=sand, metallic=0.12, roughness=0.48)
+  | group("buggy/body")
+  | intent("seated")
+
+# --- Tubular roll cage ---
+hoop_main = tube(bezier([
+  (-70, 270, 300),
+  (-70, 300, 760),
+  (-70, 220, 1140),
+  (-70, 0, 1220),
+  (-70, -220, 1140),
+  (-70, -300, 760),
+  (-70, -270, 300)
+], segs=40), r=22)
+  | mat("cage", color=cage_col, metallic=0.55, roughness=0.38)
+  | group("buggy/cage")
+  | intent("seated")
+
+hoop_wind = tube(bezier([
+  (280, 255, 310),
+  (286, 285, 720),
+  (270, 200, 1020),
+  (262, 0, 1088),
+  (270, -200, 1020),
+  (286, -285, 720),
+  (280, -255, 310)
+], segs=40), r=20)
+  | mat("cage", color=cage_col, metallic=0.55, roughness=0.38)
+  | group("buggy/cage")
+  | intent("seated")
+
+hoop_rear = tube(bezier([
+  (-430, 250, 500),
+  (-450, 270, 780),
+  (-470, 180, 980),
+  (-478, 0, 1035),
+  (-470, -180, 980),
+  (-450, -270, 780),
+  (-430, -250, 500)
+], segs=32), r=18)
+  | mat("cage", color=cage_col, metallic=0.55, roughness=0.38)
+  | group("buggy/cage")
+  | intent("seated")
+
+rail_l = tube([(-70, 220, 1140), (90, 210, 1124), (262, 200, 1020)], r=18)
+  | mat("cage", color=cage_col, metallic=0.55, roughness=0.38)
+  | group("buggy/cage")
+  | intent("seated")
+rail_r = tube([(-70, -220, 1140), (90, -210, 1124), (262, -200, 1020)], r=18)
+  | mat("cage", color=cage_col, metallic=0.55, roughness=0.38)
+  | group("buggy/cage")
+  | intent("seated")
+
+brace_l = tube([(-70, 220, 1140), (-250, 240, 1060), (-470, 180, 980)], r=16)
+  | mat("cage", color=cage_col, metallic=0.55, roughness=0.38)
+  | group("buggy/cage")
+  | intent("seated")
+brace_r = tube([(-70, -220, 1140), (-250, -240, 1060), (-470, -180, 980)], r=16)
+  | mat("cage", color=cage_col, metallic=0.55, roughness=0.38)
+  | group("buggy/cage")
+  | intent("seated")
+
+door_l = tube([(280, 255, 530), (80, 290, 510), (-70, 270, 530)], r=16)
+  | mat("cage", color=cage_col, metallic=0.55, roughness=0.38)
+  | group("buggy/cage")
+  | intent("seated")
+door_r = tube([(280, -255, 530), (80, -290, 510), (-70, -270, 530)], r=16)
+  | mat("cage", color=cage_col, metallic=0.55, roughness=0.38)
+  | group("buggy/cage")
+  | intent("seated")
+
+cross_roof = tube([(-70, 220, 1140), (-70, 0, 1220), (-70, -220, 1140)], r=16)
+  | mat("cage", color=cage_col, metallic=0.55, roughness=0.38)
+  | group("buggy/cage")
+  | intent("seated")
+
+# --- Wheels: chunky carcass, rim, hub, block lugs ---
+_carcass = revolve([
+  (172, -122),
+  (240, -122),
+  (282, -98),
+  (300, -50),
+  (300, 50),
+  (282, 98),
+  (240, 122),
+  (172, 122),
+  (172, -122)
+], segs=40) | rot(90, 0, 0) | mat("rubber", color=rubber, metallic=0.0, roughness=0.88)
+inst(_carcass, at=[(front_x, track, axle_z), (front_x, -track, axle_z), (rear_x, track, axle_z), (rear_x, -track, axle_z)], name="tire", group="buggy/wheels")
+
+_rim = revolve([
+  (72, -64),
+  (172, -72),
+  (180, -58),
+  (180, 58),
+  (172, 72),
+  (72, 64),
+  (72, -64)
+], segs=32) | rot(90, 0, 0) | mat("rim", color=rim_col, metallic=0.82, roughness=0.28)
+inst(_rim, at=[(front_x, track, axle_z), (front_x, -track, axle_z), (rear_x, track, axle_z), (rear_x, -track, axle_z)], name="rim", group="buggy/wheels")
+
+_hub = cyl(50, 96, segs=20, axis=y) | mat("hub", color=steel, metallic=0.75, roughness=0.32)
+inst(_hub, at=[(front_x, track, axle_z), (front_x, -track, axle_z), (rear_x, track, axle_z), (rear_x, -track, axle_z)], name="hub", group="buggy/wheels")
+
+_lug = box(36, 92, 48) | move(lug_r, 0, 0) | mat("lug", color=lug_col, metallic=0.0, roughness=0.9)
+inst(_lug,
+  at=[(front_x if w < 2 else rear_x, track if w % 2 == 0 else -track, axle_z) for w in range(4) for i in range(n_lugs)],
+  rot=[(0, -360 * i / n_lugs, 0) for w in range(4) for i in range(n_lugs)],
+  name="lug",
+  group="buggy/wheels")
+
+# --- Independent suspension arms: four separate A-arms plus coil-overs ---
+arm_fl_lo = tube([(front_x - 50, 230, 255), (front_x, track - 78, axle_z - 36), (front_x + 50, 230, 255)], r=16)
+  | mat("arm", color=arm_col, metallic=0.45, roughness=0.4)
+  | group("buggy/suspension")
+  | intent("seated")
+arm_fr_lo = tube([(front_x - 50, -230, 255), (front_x, -track + 78, axle_z - 36), (front_x + 50, -230, 255)], r=16)
+  | mat("arm", color=arm_col, metallic=0.45, roughness=0.4)
+  | group("buggy/suspension")
+  | intent("seated")
+arm_rl_lo = tube([(rear_x - 50, 230, 255), (rear_x, track - 78, axle_z - 36), (rear_x + 50, 230, 255)], r=16)
+  | mat("arm", color=arm_col, metallic=0.45, roughness=0.4)
+  | group("buggy/suspension")
+  | intent("seated")
+arm_rr_lo = tube([(rear_x - 50, -230, 255), (rear_x, -track + 78, axle_z - 36), (rear_x + 50, -230, 255)], r=16)
+  | mat("arm", color=arm_col, metallic=0.45, roughness=0.4)
+  | group("buggy/suspension")
+  | intent("seated")
+
+arm_fl_up = tube([(front_x - 30, 220, 400), (front_x, track - 86, axle_z + 78), (front_x + 30, 220, 400)], r=12)
+  | mat("arm", color=arm_col, metallic=0.45, roughness=0.4)
+  | group("buggy/suspension")
+  | intent("seated")
+arm_fr_up = tube([(front_x - 30, -220, 400), (front_x, -track + 86, axle_z + 78), (front_x + 30, -220, 400)], r=12)
+  | mat("arm", color=arm_col, metallic=0.45, roughness=0.4)
+  | group("buggy/suspension")
+  | intent("seated")
+arm_rl_up = tube([(rear_x - 30, 220, 400), (rear_x, track - 86, axle_z + 78), (rear_x + 30, 220, 400)], r=12)
+  | mat("arm", color=arm_col, metallic=0.45, roughness=0.4)
+  | group("buggy/suspension")
+  | intent("seated")
+arm_rr_up = tube([(rear_x - 30, -220, 400), (rear_x, -track + 86, axle_z + 78), (rear_x + 30, -220, 400)], r=12)
+  | mat("arm", color=arm_col, metallic=0.45, roughness=0.4)
+  | group("buggy/suspension")
+  | intent("seated")
+
+_shock = cyl(15, 220, segs=12) | mat("shock", color=steel, metallic=0.7, roughness=0.3)
+_spring = thread(18, 30, 18, 8) | mat("spring", color=spring_col, metallic=0.35, roughness=0.4)
+inst(_shock, at=[
+  (front_x, 310, 410), (front_x, -310, 410),
+  (rear_x, 310, 410), (rear_x, -310, 410)
+], rot=[(12, 16, 0), (-12, 16, 0), (12, -16, 0), (-12, -16, 0)], name="shock", group="buggy/suspension")
+inst(_spring, at=[
+  (front_x, 310, 328), (front_x, -310, 328),
+  (rear_x, 310, 328), (rear_x, -310, 328)
+], name="spring", group="buggy/suspension")
+
+knuckle_fl = box(54, 42, 96, at=(front_x, track - 48, axle_z))
+  | mat("knuckle", color=steel, metallic=0.65, roughness=0.35)
+  | group("buggy/suspension")
+  | intent("seated")
+knuckle_fr = box(54, 42, 96, at=(front_x, -track + 48, axle_z))
+  | mat("knuckle", color=steel, metallic=0.65, roughness=0.35)
+  | group("buggy/suspension")
+  | intent("seated")
+knuckle_rl = box(54, 42, 96, at=(rear_x, track - 48, axle_z))
+  | mat("knuckle", color=steel, metallic=0.65, roughness=0.35)
+  | group("buggy/suspension")
+  | intent("seated")
+knuckle_rr = box(54, 42, 96, at=(rear_x, -track + 48, axle_z))
+  | mat("knuckle", color=steel, metallic=0.65, roughness=0.35)
+  | group("buggy/suspension")
+  | intent("seated")
+
+# --- Two bucket seats and a steering wheel ---
+seat_l_base = box(320, 230, 64, at=(-30, 120, 345))
+  | mat("seat", color=seat_col, metallic=0.0, roughness=0.7)
+  | group("buggy/cockpit")
+  | intent("seated")
+seat_l_back = box(52, 230, 320) | rot(0, -12, 0) | move(-175, 120, 520)
+  | mat("seat", color=seat_col, metallic=0.0, roughness=0.7)
+  | group("buggy/cockpit")
+  | intent("seated")
+seat_l_wing_a = box(260, 28, 110, at=(-30, 226, 400))
+  | mat("seat", color=seat_col, metallic=0.0, roughness=0.7)
+  | group("buggy/cockpit")
+  | intent("seated")
+seat_l_wing_b = box(260, 28, 110, at=(-30, 14, 400))
+  | mat("seat", color=seat_col, metallic=0.0, roughness=0.7)
+  | group("buggy/cockpit")
+  | intent("seated")
+
+seat_r_base = box(320, 230, 64, at=(-30, -120, 345))
+  | mat("seat", color=seat_col, metallic=0.0, roughness=0.7)
+  | group("buggy/cockpit")
+  | intent("seated")
+seat_r_back = box(52, 230, 320) | rot(0, -12, 0) | move(-175, -120, 520)
+  | mat("seat", color=seat_col, metallic=0.0, roughness=0.7)
+  | group("buggy/cockpit")
+  | intent("seated")
+seat_r_wing_a = box(260, 28, 110, at=(-30, -226, 400))
+  | mat("seat", color=seat_col, metallic=0.0, roughness=0.7)
+  | group("buggy/cockpit")
+  | intent("seated")
+seat_r_wing_b = box(260, 28, 110, at=(-30, -14, 400))
+  | mat("seat", color=seat_col, metallic=0.0, roughness=0.7)
+  | group("buggy/cockpit")
+  | intent("seated")
+
+steer_col = cyl(14, 200, segs=14) | rot(0, 62, 0) | move(145, 120, 475)
+  | mat("column", color=steel, metallic=0.7, roughness=0.3)
+  | group("buggy/cockpit")
+  | intent("seated")
+steer_rim = torus(88, 12, segs=28, rings=12) | rot(0, 68, 0) | move(195, 120, 575)
+  | mat("wheel", color=vinyl, metallic=0.05, roughness=0.55)
+  | group("buggy/cockpit")
+  | intent("seated")
+steer_spoke_a = box(148, 14, 10) | rot(0, 68, 0) | move(195, 120, 575)
+  | mat("wheel", color=vinyl, metallic=0.05, roughness=0.55)
+  | group("buggy/cockpit")
+  | intent("seated")
+steer_spoke_b = box(14, 14, 148) | rot(0, 68, 0) | move(195, 120, 575)
+  | mat("wheel", color=vinyl, metallic=0.05, roughness=0.55)
+  | group("buggy/cockpit")
+  | intent("seated")
+steer_hub = cyl(20, 18, segs=16, axis=x) | rot(0, 68, 0) | move(195, 120, 575)
+  | mat("wheel", color=steel, metallic=0.7, roughness=0.3)
+  | group("buggy/cockpit")
+  | intent("seated")
+
+# --- Front bullbar and twin round headlights ---
+bull_main = tube(bezier([
+  (770, 300, 345),
+  (830, 180, 358),
+  (848, 0, 370),
+  (830, -180, 358),
+  (770, -300, 345)
+], segs=28), r=22)
+  | mat("bull", color=cage_col, metallic=0.6, roughness=0.35)
+  | group("buggy/front")
+  | intent("seated")
+bull_low = tube(bezier([
+  (758, 280, 255),
+  (818, 160, 260),
+  (836, 0, 264),
+  (818, -160, 260),
+  (758, -280, 255)
+], segs=24), r=16)
+  | mat("bull", color=cage_col, metallic=0.6, roughness=0.35)
+  | group("buggy/front")
+  | intent("seated")
+bull_up_l = tube([(800, 230, 255), (808, 230, 530)], r=16)
+  | mat("bull", color=cage_col, metallic=0.6, roughness=0.35)
+  | group("buggy/front")
+  | intent("seated")
+bull_up_r = tube([(800, -230, 255), (808, -230, 530)], r=16)
+  | mat("bull", color=cage_col, metallic=0.6, roughness=0.35)
+  | group("buggy/front")
+  | intent("seated")
+bull_top = tube([(808, 230, 530), (812, 0, 552), (808, -230, 530)], r=16)
+  | mat("bull", color=cage_col, metallic=0.6, roughness=0.35)
+  | group("buggy/front")
+  | intent("seated")
+
+lamp_l = cyl(70, 52, segs=24, axis=x) | move(790, 145, 500)
+  | mat("lamp_can", color=cage_col, metallic=0.5, roughness=0.4)
+  | group("buggy/front")
+  | intent("seated")
+lamp_r = cyl(70, 52, segs=24, axis=x) | move(790, -145, 500)
+  | mat("lamp_can", color=cage_col, metallic=0.5, roughness=0.4)
+  | group("buggy/front")
+  | intent("seated")
+lens_l = cyl(58, 12, segs=24, axis=x) | move(822, 145, 500)
+  | mat("lens", color=lamp, metallic=0.04, roughness=0.1, emissive=(0.98, 0.92, 0.55), emissive_strength=1.2)
+  | group("buggy/front")
+  | intent("seated")
+lens_r = cyl(58, 12, segs=24, axis=x) | move(822, -145, 500)
+  | mat("lens", color=lamp, metallic=0.04, roughness=0.1, emissive=(0.98, 0.92, 0.55), emissive_strength=1.2)
+  | group("buggy/front")
+  | intent("seated")
+
+# --- Rear engine block, left open behind the cage ---
+engine = box(280, 300, 200, at=(-700, 0, 455))
+  | mat("engine", color=engine_col, metallic=0.55, roughness=0.42)
+  | group("buggy/engine")
+  | intent("seated")
+head_l = box(240, 64, 64, at=(-700, 140, 575))
+  | mat("engine", color=engine_col, metallic=0.5, roughness=0.4)
+  | group("buggy/engine")
+  | intent("seated")
+head_r = box(240, 64, 64, at=(-700, -140, 575))
+  | mat("engine", color=engine_col, metallic=0.5, roughness=0.4)
+  | group("buggy/engine")
+  | intent("seated")
+intake = box(160, 88, 70, at=(-700, 0, 590))
+  | mat("intake", color=steel, metallic=0.7, roughness=0.3)
+  | group("buggy/engine")
+  | intent("seated")
+airbox = cyl(68, 86, segs=20) | move(-700, 0, 690)
+  | mat("airbox", color=cage_col, metallic=0.2, roughness=0.5)
+  | group("buggy/engine")
+  | intent("seated")
+pulley = cyl(46, 18, segs=18, axis=x) | move(-850, 0, 455)
+  | mat("pulley", color=steel, metallic=0.72, roughness=0.28)
+  | group("buggy/engine")
+  | intent("seated")
+exhaust_l = tube([(-820, 110, 400), (-900, 150, 350), (-950, 150, 310)], r=18)
+  | mat("exhaust", color=steel, metallic=0.75, roughness=0.28)
+  | group("buggy/engine")
+  | intent("seated")
+exhaust_r = tube([(-820, -110, 400), (-900, -150, 350), (-950, -150, 310)], r=18)
+  | mat("exhaust", color=steel, metallic=0.75, roughness=0.28)
+  | group("buggy/engine")
+  | intent("seated")
+engine_bay = box(360, 340, 28, at=(-690, 0, 330))
+  | mat("bay", color=sand_dark, metallic=0.12, roughness=0.5)
+  | group("buggy/engine")
+  | intent("seated")
