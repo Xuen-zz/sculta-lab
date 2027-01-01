@@ -35,12 +35,15 @@ cargo build --release
 One call evaluates the script, checks geometry, writes `model.glb`, renders `four_view.png`, and records the trace:
 
 ```bash
+./target/release/game-sculta lint models/sci-fi-smg/model.sculta
 ./target/release/game-sculta build models/sci-fi-smg/model.sculta \
   --name sci_fi_smg \
   --out /tmp/sci_fi_smg \
   --json \
   --category weapon
 ```
+
+Before `sculta eval`, the build prepends `assets/game_prelude.sculta` and lints the user's original script. Prelude helpers are `pbr`, `armor_block`, `recess_panel`, and `seam_grid`. Error lines in the receipt are mapped back to the user's script. Lint warnings do not fail the build.
 
 `--json` makes stdout only the JSON receipt. Progress and engine logs go to stderr. `--category` defaults to `prop`. `--allow-multi-part` is off unless you pass it.
 
@@ -67,13 +70,15 @@ The upstream `sculta-mcp` binary is unchanged and still exposes `eval`, `inspect
 
 ## JSON receipt
 
-Fields: `ok`, `run_id`, `timing_ms`, `unit`, `artifacts` (`glb`, `preview`, `script`), `metrics` (`triangles`, `vertices`, `bbox.min`, `bbox.max`, `bbox.size`, `pivot_at_bottom_center`, `watertight`, `connected_components`, `floating_parts`), `warnings`, `errors`.
+Fields: `ok`, `run_id`, `timing_ms`, `unit`, `artifacts` (`glb`, `preview`, `script`), `metrics` (`triangles`, `vertices`, `bbox.min`, `bbox.max`, `bbox.size`, `pivot_at_bottom_center`, `watertight`, `connected_components`, `floating_parts`), `warnings`, `lint`, `errors`.
+
+Each `lint` item has `code`, `line`, and `suggestion`. Codes are `excessive_flat_shading`, `negative_scale_mirror`, `missing_uv_pipeline`, and `manual_loft_chamfer`. The same findings are also copied into `warnings` as `code line N: suggestion`. `line` is the line in the user's original script.
 
 `unit` is the script unit, such as `mm` or `m`. `bbox` is in that unit, in the Sculta scene frame: right-handed, Z up, front `-Y`.
 
 `artifacts` paths are relative to the run directory `logs/runs/<run_id>/`: `model.glb`, `four_view.png`, and `script.txt`.
 
-Each error has `line`, `column`, and `reason`. Sculta 0.6.0 reports script failures as `line N: reason` and does not include a column. The receipt copies the line when the engine provides it and leaves `column` null. It does not invent a location.
+Each error has `line`, `column`, and `reason`. Sculta 0.6.0 reports script failures as `line N: reason` and does not include a column. The receipt copies the line when the engine provides it and leaves `column` null. It does not invent a location. After the prelude is prepended, that line is shifted back so it matches the user's original script. A failure inside the prelude leaves `line` null.
 
 ## Geometry rules used by the build
 
@@ -114,10 +119,32 @@ Every category expects a watertight solid.
 4. **No clipping.** Neighbouring solids may seat with a small overlap. They must not pass through each other in a way that breaks the readable shape.
 5. **A-pose and hinge separation.** A character or creature stays in A-pose. A lid, door, or limb that must hinge stays a separate named part, with the hinge axis clear of the surrounding solid.
 6. **Iterate, at most 3 times.** Build, read the receipt, look at `four_view.png`, then change the script. Stop after 3 build iterations unless the receipt still has errors.
+7. **Weighted smooth shading.** Every finished part uses `smooth(35, weighted=true)`. Do not call `flat()`. The prelude helper `pbr(...)` applies that shade after `mat`.
+8. **Hard-surface operators.** Use `bevel`, `inset`, `imprint`, and `mirror` for chamfers, recesses, panel lines, and symmetry. Prefer `armor_block`, `recess_panel`, and `seam_grid` from the prelude when they fit.
+9. **No thin extrude2d decals through sloped faces.** Do not cut a marking by extruding a thin 2D profile through a sloped face. Seat the mark with `imprint` or `inset` on the target face.
+10. **UV before export.** Call `unwrap()`, `uv()`, or `box_uv()`. A negative `scale` is not a mirror; call `mirror`.
 
 ## Few-shot example
 
-The verified recipe is `models/sci-fi-smg/model.sculta` from branch `model/sci-fi-smg`. Units are millimetres, Z is up, and the muzzle faces `-Y`.
+Hard-surface prelude example. Units are millimetres. The build already prepends `assets/game_prelude.sculta`, so `pbr`, `armor_block`, `recess_panel`, and `seam_grid` are in scope.
+
+```sculta
+units("mm")
+
+plate = box(48, 28, 8, z0=0)
+plate = plate | imprint([(-10, -4), (10, -4), (10, 4), (-10, 4)], faces=top)
+plate = plate | bevel(sharp, 1.2, segs=2)
+plate = recess_panel(plate, faces="max_z", amt=1.6, depth=-0.8)
+plate = seam_grid(plate, faces="inner", du=8, dv=6, w=0.35, d=0.15)
+plate = plate | mirror(y)
+plate = pbr(plate, "armor", color=(0.22, 0.23, 0.25), metallic=0.55, roughness=0.38)
+plate = plate | smooth(35, weighted=true)
+plate = plate | unwrap()
+```
+
+`armor_block` builds a bevelled plate and mirrors it on X. `seam_grid` unions the grid bars back onto the solid. After `recess_panel`, pass `faces="inner"` so the grid lands on the recessed floor.
+
+The older SMG recipe is `models/sci-fi-smg/model.sculta` from branch `model/sci-fi-smg`. Units are millimetres, Z is up, and the muzzle faces `-Y`. New scripts follow the prelude example above: `smooth(35, weighted=true)`, `bevel`, `inset`, `imprint`, and `mirror`. The listing below is the earlier recipe and still uses `flat()`.
 
 ```sculta
 # Stylized sci-fi bullpup SMG. Millimetres, Z-up. Muzzle faces -Y.

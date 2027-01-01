@@ -1,0 +1,13 @@
+# Game-asset prelude. Prepended by game-sculta before eval.
+# Default crease is 35 degrees. Parts should call pbr() or smooth(35, weighted=true).
+# Do not call flat() in game recipes.
+
+smooth(35)
+
+def pbr(mesh, name, color, metallic=0.18, roughness=0.52) = mesh | mat(name, color=color, metallic=metallic, roughness=roughness) | smooth(35, weighted=true)
+
+def armor_block(sx, sy, sz, bevel_w=0.8) = box(sx, sy, sz, z0=0) | bevel(sharp, bevel_w, segs=2) | mirror(x) | smooth(35, weighted=true)
+
+def recess_panel(mesh, faces="max_z", amt=0.8, depth=-0.4) = mesh | inset(faces, amt, depth=depth) | smooth(35, weighted=true)
+
+def seam_grid(mesh, faces="max_z", du=8, dv=8, w=0.35, d=0.2) = mesh | add(grid_on(mesh, faces, du=du, dv=dv, w=w, d=d)) | smooth(35, weighted=true)

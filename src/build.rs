@@ -2,6 +2,7 @@ use crate::engine;
 use crate::error::{collect_engine_errors, BuildError};
 use crate::geometry::{self, GeometryReport};
 use crate::glb;
+use crate::lint;
 use crate::paths::{ensure_dir, repo_root, sanitize_asset_name, utc_stamp};
 use crate::receipt::{Artifacts, Metrics, Receipt};
 use serde_json::Value;
@@ -228,12 +229,6 @@ pub fn execute(req: &BuildRequest) -> Receipt {
         );
     }
 
-    let eval_script = if req.script_text.is_some() {
-        run_script.clone()
-    } else {
-        req.script_path.clone()
-    };
-
     let run_glb = run_dir.join("model.glb");
     let run_preview = run_dir.join("four_view.png");
     eprintln!(
@@ -242,12 +237,19 @@ pub fn execute(req: &BuildRequest) -> Receipt {
         engine::engine_version().unwrap_or_else(|_| "sculta (version unknown)".into())
     );
 
-    let engine_run = match engine::eval_scene(&eval_script, &run_glb, &run_preview) {
+    let engine_run = match engine::eval_scene(
+        &req.script_path,
+        &script_text,
+        &run_dir,
+        &run_glb,
+        &run_preview,
+    ) {
         Ok(run) => run,
         Err(e) => {
             return finish_fail(req, &run_dir, run_id, started, e, Some(script_text));
         }
     };
+    let prelude_lines = engine_run.prelude_lines;
     let stdout = String::from_utf8_lossy(&engine_run.output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&engine_run.output.stderr).into_owned();
     if !stderr.trim().is_empty() {
@@ -258,7 +260,12 @@ pub fn execute(req: &BuildRequest) -> Receipt {
     }
     let eval_json = engine::parse_json_stdout(&engine_run.output.stdout);
     let mut errors = collect_engine_errors(&stdout, &stderr, eval_json.as_ref());
+    remap_error_lines(&mut errors, prelude_lines);
+    let lint_warnings = engine_run.lint_warnings.clone();
     let mut warnings = engine_warnings(eval_json.as_ref(), &stderr);
+    for warning in &lint_warnings {
+        warnings.push(lint::format_warning(warning));
+    }
 
     let engine_ok = engine_run.output.status.success()
         && eval_json
@@ -445,6 +452,7 @@ pub fn execute(req: &BuildRequest) -> Receipt {
             })
             .unwrap_or_else(|| Receipt::failed(run_id.clone(), 0, Vec::new()).metrics),
         warnings,
+        lint: lint_warnings,
         errors,
         export_check,
     };
@@ -489,6 +497,32 @@ fn finish_fail(
         serde_json::to_string_pretty(&receipt).unwrap_or_default(),
     );
     receipt
+}
+
+fn remap_error_lines(errors: &mut [BuildError], prelude_lines: u32) {
+    for err in errors {
+        err.line = engine::remap_user_line(err.line, prelude_lines);
+    }
+}
+
+pub fn run_lint_cli(args: &[String]) -> i32 {
+    let Some(path) = args.first() else {
+        eprintln!("ERR: lint requires <script_path>");
+        return 2;
+    };
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) => {
+            eprintln!("ERR: cannot read {path}: {e}");
+            return 2;
+        }
+    };
+    let warnings = lint::lint_script(&text);
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&warnings).unwrap_or_else(|_| "[]".into())
+    );
+    0
 }
 
 fn write_receipt(run_dir: &Path, receipt: &Receipt) {

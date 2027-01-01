@@ -1,4 +1,5 @@
 use crate::error::BuildError;
+use crate::lint::LintWarning;
 use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize)]
@@ -35,6 +36,7 @@ pub struct Receipt {
     pub artifacts: Artifacts,
     pub metrics: Metrics,
     pub warnings: Vec<String>,
+    pub lint: Vec<LintWarning>,
     pub errors: Vec<BuildError>,
     pub export_check: serde_json::Value,
 }
@@ -65,6 +67,7 @@ impl Receipt {
                 floating_parts: Vec::new(),
             },
             warnings: Vec::new(),
+            lint: Vec::new(),
             errors,
             export_check: serde_json::Value::Null,
         }
