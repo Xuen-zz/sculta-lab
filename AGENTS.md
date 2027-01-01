@@ -14,7 +14,7 @@
 
 - 本仓库：`https://github.com/Xuen-zz/sculta-lab`
 - 引擎源码：子模块 `vendor/sculta`，来自 `https://github.com/Xuen-zz/sculta-game`，分支 `game-engine-v0.2`
-- 钉住的提交：`ab5eb1307d31c3d6b7111d0befa8cb1dc907c1b5`（记录在 `vendor/SCULTA_PIN.md` 和子模块指针里）。该提交包含引擎提交 `cf1f5f27bb6e70d99ae9093251c5fd548e992177`
+- 钉住的提交：`b95dde2a4e5e3784c9392564f20f1a369ab01041`（记录在 `vendor/SCULTA_PIN.md` 和子模块指针里）。该提交包含引擎提交 `cf1f5f27bb6e70d99ae9093251c5fd548e992177`
 - 上游仍是 `https://github.com/wrong-nebula/sculta`。不要向 `wrong-nebula/sculta` 推送，不要改子模块里的源码。
 - 不要使用名称相近的 `https://github.com/ndbs-prj/sculta`。
 
@@ -55,7 +55,7 @@ MCP：
 ```bash
 git submodule update --init --recursive
 git -C vendor/sculta rev-parse HEAD
-# 必须输出 ab5eb1307d31c3d6b7111d0befa8cb1dc907c1b5
+# 必须输出 b95dde2a4e5e3784c9392564f20f1a369ab01041
 
 cd vendor/sculta
 cargo build --release --locked

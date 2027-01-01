@@ -6,7 +6,7 @@ The original packaging request asked for a filled-in template. That template fil
 
 ## Engine frame
 
-The committed submodule is `https://github.com/Xuen-zz/sculta-game` at `ab5eb1307d31c3d6b7111d0befa8cb1dc907c1b5` on branch `game-engine-v0.2`. That tip contains engine commit `cf1f5f27bb6e70d99ae9093251c5fd548e992177` and the README note. The pin is recorded in `vendor/SCULTA_PIN.md`.
+The committed submodule is `https://github.com/Xuen-zz/sculta-game` at `b95dde2a4e5e3784c9392564f20f1a369ab01041` on branch `game-engine-v0.2`. That tip contains engine commit `cf1f5f27bb6e70d99ae9093251c5fd548e992177`, the README note, and inspect attribute reporting. The pin is recorded in `vendor/SCULTA_PIN.md`.
 
 Verified against that engine checkout:
 
@@ -30,7 +30,7 @@ Build the pinned engine and this wrapper from the repository root:
 
 ```bash
 git submodule update --init --recursive
-git -C vendor/sculta rev-parse HEAD   # ab5eb1307d31c3d6b7111d0befa8cb1dc907c1b5
+git -C vendor/sculta rev-parse HEAD   # b95dde2a4e5e3784c9392564f20f1a369ab01041
 (cd vendor/sculta && cargo build --release --locked)
 cargo build --release
 ```
@@ -138,8 +138,8 @@ units("mm")
 
 plate = box(48, 28, 8, z0=0)
 plate = plate | imprint([(-10, -4), (10, -4), (10, 4), (-10, 4)], faces=top)
-plate = plate | paint("mark", color=(0.75, 0.18, 0.12), faces="imprint")
 plate = plate | bevel(sharp, 1.2, segs=2)
+plate = plate | paint("mark", color=(0.75, 0.18, 0.12), faces="imprint")
 plate = recess_panel(plate, faces="max_z", amt=1.6, depth=-0.8)
 plate = seam_grid(plate, faces="inner", du=8, dv=6, w=0.35, d=0.15)
 plate = plate | mirror(y)
