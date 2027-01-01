@@ -2,9 +2,13 @@
 
 本仓库用来测试 Sculta：一个面向智能体的纯 Rust 三维建模引擎，定位接近无界面的 Blender 核心。用户之后可能会让智能体在这里用 Sculta 建模。先按本文把引擎编译并跑通，再开始建模。完整语言和命令表以钉住的上游文档为准，不要把本文当成命令手册。
 
-## 项目代码用 Rust
+## 技术栈
 
-本仓库自己的代码必须用 Rust 编写。桥接、服务、编辑器和建模逻辑都属于项目代码，用 Rust 实现。查看模型时可以使用其他工具。本地网页只允许作为查看器使用，由 Rust 进程在本机提供。路线图见 [`ROADMAP.md`](ROADMAP.md)。
+- 建模核心的 CLI、MCP 和 WASM 保持纯 Rust。核心体积目标是不超过 5MB。现在不要加入 UV 或 LOD 库。
+- 查看器和参数控制是网页，使用 Three.js。用户打开的是这个网页，不是原生窗口。
+- 建模核心编成 WASM 后，浏览器直接运行引擎。本仓库的 Rust 进程负责本地服务、智能体 HTTP 接口、装配辅助改写和连通性检查。
+- 多轮视觉复查和智能体编排可以用 TypeScript 或 Python。不要在应用里再放一个模型，也不要索取 API 密钥。
+- 路线图见 [`ROADMAP.md`](ROADMAP.md)。
 
 ## 上游只读
 
@@ -97,10 +101,12 @@ MCP 服务：
 
 不要在查看器里再放一个模型，也不要设置或索取 API 密钥。建模由你直接调用本机 HTTP 接口完成。网页只负责显示。
 
-先在仓库根目录启动查看器，并保持进程运行：
+先编译 WASM，再在仓库根目录启动查看器，并保持进程运行：
 
 ```bash
-cargo run -p sculta-viewer --release -- --web
+rustup target add wasm32-unknown-unknown
+(cd vendor/sculta && RUSTFLAGS="-C target-feature=+simd128" cargo build --locked --profile wasm-release --target wasm32-unknown-unknown -p sculta-wasm)
+cargo run -p sculta-viewer --release
 ```
 
 默认地址是 `http://127.0.0.1:8765`。接口：
@@ -152,6 +158,7 @@ Sculta 没有单独的可编辑场景工程文件。场景由 `.sculta` 文本�
 ## 不要做的事
 
 - 不要修改、提交或推送 `vendor/sculta` 里的上游代码。需要更新引擎版本时，只改子模块指针和 `vendor/SCULTA_PIN.md`，并重新编译确认。
-- 不要把本仓库自己的项目代码改成 JavaScript、TypeScript 或其他非 Rust 实现。本地网页可以作为查看器，但不能承担桥接、服务或建模逻辑。
+- 不要把建模核心的 CLI、MCP 或 WASM 改成非 Rust 实现。查看器页面使用 Three.js。多轮视觉复查和智能体编排可以用 TypeScript 或 Python。本地 Rust 进程只做服务和桥接。
+- 不要加入 UV 或 LOD 库。
 - 不要把生成网格当成唯一源。脚本丢了就无法可靠改尺寸、改孔位或回放历史。
 - 不要把上游 README、语言规范和基准报告整段复制进本仓库。需要细节时直接读 `vendor/sculta` 里的文档。

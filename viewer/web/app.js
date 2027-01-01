@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { OrbitControls } from "/vendor/three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "/vendor/three/examples/jsm/loaders/GLTFLoader.js";
 import { RoomEnvironment } from "/vendor/three/examples/jsm/environments/RoomEnvironment.js";
+import { loadSculta } from "/sculta-edge.mjs";
 
 const viewport = document.getElementById("viewport");
 const statusEl = document.getElementById("status");
@@ -79,6 +80,8 @@ const wireMaterial = new THREE.MeshBasicMaterial({
   wireframe: true,
 });
 
+let wasmEngine = null;
+let wasmNote = "WASM 尚未载入";
 let modelRoot = null;
 let highlight = null;
 let faceIndex = new Map();
@@ -225,8 +228,7 @@ async function showStatus(status, fit) {
   for (const face of faces.faces || []) {
     faceIndex.set(`${face.node}#${face.tri}`, face);
   }
-  const loader = new GLTFLoader();
-  const gltf = await loader.loadAsync(`/model.glb?ts=${Date.now()}`);
+  const gltf = await loadViewportModel();
   clearModel();
   modelRoot = gltf.scene;
   scene.add(modelRoot);
@@ -246,9 +248,40 @@ async function showStatus(status, fit) {
   }
   const warningText = warnings.length ? ` · 警告 ${warnings.length}` : "";
   setStatus(
-    `${status.name} · 引擎 ${Number(status.engine_ms).toFixed(2)} ms · 三角面 ${status.triangles} · 顶点 ${status.vertices}${warningText}`,
+    `${status.name} · 引擎 ${Number(status.engine_ms).toFixed(2)} ms · 三角面 ${status.triangles} · 顶点 ${status.vertices}${warningText} · ${wasmNote}`,
     warnings.length > 0,
   );
+}
+
+async function loadViewportModel() {
+  const loader = new GLTFLoader();
+  try {
+    if (!wasmEngine) {
+      wasmEngine = await loadSculta(fetch("/sculta.wasm"));
+    }
+    const prepared = await fetch("/prepared.sculta").then((res) => {
+      if (!res.ok) throw new Error("无法读取待计算脚本");
+      return res.text();
+    });
+    const session = wasmEngine.createSession();
+    try {
+      const observation = session.eval(prepared, { strict: true });
+      if (observation && observation.ok === false) {
+        throw new Error(observation.text || "WASM 计算失败");
+      }
+      const glb = session.exportSceneBytes("glb");
+      const bytes = glb instanceof Uint8Array ? glb : new Uint8Array(glb);
+      const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+      const gltf = await loader.parseAsync(copy, "");
+      wasmNote = "浏览器 WASM 已计算";
+      return gltf;
+    } finally {
+      session.free();
+    }
+  } catch (err) {
+    wasmNote = `WASM 未能计算，改用本机导出的 GLB：${err}`;
+    return loader.loadAsync(`/model.glb?ts=${Date.now()}`);
+  }
 }
 
 function meshNodeName(object) {

@@ -1,4 +1,4 @@
-use crate::bridge::{evaluate, load_script, EvalErr, EvalOk};
+use crate::bridge::{evaluate, load_script, prepare_script, repo_root, EvalErr, EvalOk};
 use crate::faces::face_map;
 use crate::params::{merge_ranges, params_json, parse_top_params, set_param, Param};
 use crate::bridge::render_view;
@@ -180,6 +180,27 @@ fn handle_client(
             serve_file(&mut stream, web_root().join("index.html"), head_only)
         }
         ("GET" | "HEAD", "/app.js") => serve_file(&mut stream, web_root().join("app.js"), head_only),
+        ("GET" | "HEAD", "/sculta.wasm") => serve_wasm(&mut stream, head_only),
+        ("GET" | "HEAD", "/sculta-edge.mjs") => serve_engine_loader(&mut stream, head_only),
+        ("GET" | "HEAD", "/prepared.sculta") => {
+            let script = state.lock().expect("web state").script.clone();
+            match prepare_script(&script) {
+                Ok(prepared) => write_response(
+                    &mut stream,
+                    200,
+                    "text/plain; charset=utf-8",
+                    prepared.as_bytes(),
+                    head_only,
+                ),
+                Err(err) => write_response(
+                    &mut stream,
+                    400,
+                    "text/plain; charset=utf-8",
+                    err.message.as_bytes(),
+                    head_only,
+                ),
+            }
+        }
         ("GET" | "HEAD", "/favicon.ico") => {
             write_response(&mut stream, 204, "image/x-icon", b"", head_only)
         }
@@ -831,6 +852,37 @@ fn web_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("web")
 }
 
+fn wasm_path() -> PathBuf {
+    repo_root().join("vendor/sculta/target/wasm32-unknown-unknown/wasm-release/sculta_wasm.wasm")
+}
+
+fn serve_wasm(stream: &mut TcpStream, head_only: bool) -> std::io::Result<()> {
+    serve_known_file(stream, &wasm_path(), "application/wasm", head_only)
+}
+
+fn serve_engine_loader(stream: &mut TcpStream, head_only: bool) -> std::io::Result<()> {
+    let path = repo_root().join("vendor/sculta/lib/edge.mjs");
+    serve_known_file(stream, &path, "text/javascript; charset=utf-8", head_only)
+}
+
+fn serve_known_file(
+    stream: &mut TcpStream,
+    path: &Path,
+    content_type: &str,
+    head_only: bool,
+) -> std::io::Result<()> {
+    match fs::read(path) {
+        Ok(body) => write_response(stream, 200, content_type, &body, head_only),
+        Err(_) => write_response(
+            stream,
+            503,
+            "text/plain; charset=utf-8",
+            "建模核心 WASM 尚未编译".as_bytes(),
+            head_only,
+        ),
+    }
+}
+
 fn serve_file(stream: &mut TcpStream, path: PathBuf, head_only: bool) -> std::io::Result<()> {
     let root = web_root();
     let canonical_root = fs::canonicalize(&root).unwrap_or(root);
@@ -862,10 +914,11 @@ fn serve_file(stream: &mut TcpStream, path: PathBuf, head_only: bool) -> std::io
 fn mime_for(path: &Path) -> &'static str {
     match path.extension().and_then(|ext| ext.to_str()).unwrap_or("") {
         "html" => "text/html; charset=utf-8",
-        "js" => "text/javascript; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
         "json" => "application/json; charset=utf-8",
         "css" => "text/css; charset=utf-8",
         "glb" => "model/gltf-binary",
+        "wasm" => "application/wasm",
         _ => "application/octet-stream",
     }
 }
