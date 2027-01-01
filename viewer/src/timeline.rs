@@ -16,6 +16,8 @@ pub struct Round {
     pub vertices: u64,
     pub llm_note: String,
     pub review: String,
+    pub critique: String,
+    pub retry_used: bool,
     pub views: HashMap<String, Vec<u8>>,
 }
 
@@ -51,8 +53,17 @@ impl Timeline {
             }
         }
         round.views = views;
-        round.review = review_note(true);
         Ok(round.clone())
+    }
+
+    pub fn replace(&mut self, round: Round) -> Result<Round, String> {
+        let slot = self
+            .rounds
+            .iter_mut()
+            .find(|item| item.id == round.id)
+            .ok_or_else(|| format!("找不到第 {} 轮", round.id))?;
+        *slot = round.clone();
+        Ok(round)
     }
 
     pub fn view_png(&self, id: u64, name: &str) -> Option<Vec<u8>> {
@@ -67,10 +78,6 @@ impl Timeline {
             "rounds": self.rounds.iter().map(round_json).collect::<Vec<_>>(),
         })
     }
-}
-
-pub fn llm_note() -> String {
-    "提示词已记录。当前环境没有可用的语言模型，脚本步骤使用提交的脚本，未做改写。".to_string()
 }
 
 pub fn review_note(inspected: bool) -> String {
@@ -94,6 +101,8 @@ pub fn round_json(round: &Round) -> Value {
         "vertices": round.vertices,
         "llm_note": round.llm_note,
         "review": round.review,
+        "critique": round.critique,
+        "retry_used": round.retry_used,
         "views": VIEW_NAMES.iter().filter(|name| round.views.contains_key(**name)).copied().collect::<Vec<_>>(),
     })
 }

@@ -391,20 +391,34 @@ async function runSelfCheck() {
   });
   const status = await response.json();
   if (!status.ok) {
-    checkNoteEl.textContent = status.round?.review || status.error || "inspect 未通过";
+    const note = [status.round?.llm_note, status.round?.review || status.error || "inspect 未通过"]
+      .filter(Boolean)
+      .join(" ");
+    checkNoteEl.textContent = note;
     setStatus(status.error || "inspect 未通过", true);
     await refreshTimeline(true);
     return;
   }
   await showStatus(status, true);
+  let saved = await saveCapturedViews(status.round.id);
+  if (saved.recapture) {
+    const refreshed = await fetch("/status.json").then((res) => res.json());
+    if (refreshed.ok) await showStatus(refreshed, true);
+    saved = await saveCapturedViews(status.round.id);
+  }
+  checkNoteEl.textContent = [status.round?.llm_note, saved.round?.review || status.round.review]
+    .filter(Boolean)
+    .join(" ");
+  await refreshTimeline(true);
+}
+
+async function saveCapturedViews(id) {
   const views = await captureViews();
-  const saved = await fetch("/timeline/views", {
+  return fetch("/timeline/views", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ id: status.round.id, views }),
+    body: JSON.stringify({ id, views }),
   }).then((res) => res.json());
-  checkNoteEl.textContent = saved.round?.review || status.round.review;
-  await refreshTimeline(true);
 }
 
 document.getElementById("self-check").addEventListener("click", () => runSelfCheck());
@@ -456,6 +470,11 @@ fetch("/status.json")
       return;
     }
     return showStatus(status, true).then(() => refreshTimeline(false));
+  })
+  .then(() => fetch("/agent.json").then((res) => res.json()))
+  .then((agent) => {
+    const note = document.getElementById("agent-note");
+    if (note && agent?.message) note.textContent = agent.message;
   })
   .catch((err) => setStatus(String(err), true));
 

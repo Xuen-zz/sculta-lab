@@ -1,7 +1,8 @@
 use crate::bridge::{evaluate, load_script, EvalErr, EvalOk};
 use crate::faces::face_map;
 use crate::params::{merge_ranges, params_json, parse_top_params, set_param, Param};
-use crate::timeline::{decode_png_data_url, llm_note, review_note, round_json, Round, Timeline};
+use crate::model;
+use crate::timeline::{decode_png_data_url, review_note, round_json, Round, Timeline};
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{Read, Write};
@@ -228,6 +229,16 @@ fn handle_client(
                 false,
             )
         }
+        ("GET" | "HEAD", "/agent.json") => {
+            let body = serde_json::to_vec(&model::config_json()).unwrap_or_else(|_| b"{}".to_vec());
+            write_response(
+                &mut stream,
+                200,
+                "application/json; charset=utf-8",
+                &body,
+                head_only,
+            )
+        }
         ("GET" | "HEAD", "/timeline.json") => {
             let body = {
                 let guard = timeline.lock().expect("timeline");
@@ -261,7 +272,7 @@ fn handle_client(
             )
         }
         ("POST", "/timeline/views") => {
-            let next = save_views(timeline, &request.body);
+            let next = save_views(state, timeline, &request.body);
             let code = if next.get("ok").and_then(Value::as_bool) == Some(true) {
                 200
             } else {
@@ -297,26 +308,76 @@ fn self_check(state: &Mutex<WebState>, timeline: &Mutex<Timeline>, body: &[u8]) 
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
-    let script = payload
+    let mut script = payload
         .get("script")
         .and_then(Value::as_str)
         .map(str::to_string)
         .unwrap_or_else(|| state.lock().expect("web state").script.clone());
+    let llm_ready = model::llm_endpoint().is_some();
+    let mut llm_note = model::config_message(llm_ready, model::vlm_endpoint().is_some());
+    if !prompt.trim().is_empty() && llm_ready {
+        match model::generate_script(&prompt, &script) {
+            Ok(generated) => {
+                script = generated;
+                llm_note = "已根据提示词生成脚本。".to_string();
+            }
+            Err(err) => {
+                let round = failed_round(&prompt, &script, &format!("脚本生成失败：{err}"), &llm_note, false);
+                let stored = timeline.lock().expect("timeline").push(round);
+                return json!({
+                    "ok": false,
+                    "error": stored.error,
+                    "round": round_json(&stored),
+                    "agent": model::config_json(),
+                });
+            }
+        }
+    } else if !prompt.trim().is_empty() {
+        llm_note = format!(
+            "提示词已记录。{} 脚本步骤使用提交的脚本，未做生成。",
+            model::config_message(false, model::vlm_endpoint().is_some())
+        );
+    }
+
     let name = state.lock().expect("web state").name.clone();
     let path = state.lock().expect("web state").script_path.clone();
-    let loaded = evaluate_script(&name, &path, script.clone());
-    let ok = loaded.status.get("ok").and_then(Value::as_bool) == Some(true);
+    let mut loaded = evaluate_script(&name, &path, script.clone());
+    let mut ok = loaded.status.get("ok").and_then(Value::as_bool) == Some(true);
+    let mut retry_used = false;
+    let mut review = review_note(ok);
+    if !ok {
+        let inspect_error = status_error(&loaded);
+        if llm_ready {
+            match model::rewrite_script(&prompt, &script, &inspect_error) {
+                Ok(rewritten) => {
+                    retry_used = true;
+                    script = rewritten;
+                    loaded = evaluate_script(&name, &path, script.clone());
+                    ok = loaded.status.get("ok").and_then(Value::as_bool) == Some(true);
+                    llm_note = format!("{llm_note} inspect 未通过，已做一次改写重试。");
+                    review = if ok {
+                        "改写后 inspect 已通过。".to_string()
+                    } else {
+                        format!("改写后 inspect 仍未通过：{}", status_error(&loaded))
+                    };
+                }
+                Err(err) => {
+                    review = format!("inspect 未通过，改写重试失败：{err}");
+                }
+            }
+        } else {
+            review = format!(
+                "inspect 未通过，已拒绝。没有可用的语言模型，不能改写重试。{inspect_error}"
+            );
+        }
+    }
+
     let round = Round {
         id: 0,
         prompt,
-        script,
+        script: script.clone(),
         ok,
-        error: loaded
-            .status
-            .get("error")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
+        error: if ok { String::new() } else { status_error(&loaded) },
         inspect_text: loaded
             .status
             .get("inspect_text")
@@ -338,17 +399,21 @@ fn self_check(state: &Mutex<WebState>, timeline: &Mutex<Timeline>, body: &[u8]) 
             .get("vertices")
             .and_then(Value::as_u64)
             .unwrap_or(0),
-        llm_note: llm_note(),
-        review: review_note(ok),
+        llm_note,
+        review,
+        critique: String::new(),
+        retry_used,
         views: Default::default(),
     };
     let stored = timeline.lock().expect("timeline").push(round);
     if ok {
         let mut status = loaded.status.clone();
-        *state.lock().expect("web state") = loaded;
         if let Some(object) = status.as_object_mut() {
+            object.insert("script".to_string(), json!(script));
             object.insert("round".to_string(), round_json(&stored));
+            object.insert("agent".to_string(), model::config_json());
         }
+        *state.lock().expect("web state") = loaded;
         status
     } else {
         json!({
@@ -356,11 +421,40 @@ fn self_check(state: &Mutex<WebState>, timeline: &Mutex<Timeline>, body: &[u8]) 
             "error": stored.error,
             "engine_ms": stored.engine_ms,
             "round": round_json(&stored),
+            "agent": model::config_json(),
         })
     }
 }
 
-fn save_views(timeline: &Mutex<Timeline>, body: &[u8]) -> Value {
+fn failed_round(prompt: &str, script: &str, error: &str, llm_note: &str, retry_used: bool) -> Round {
+    Round {
+        id: 0,
+        prompt: prompt.to_string(),
+        script: script.to_string(),
+        ok: false,
+        error: error.to_string(),
+        inspect_text: String::new(),
+        engine_ms: 0.0,
+        triangles: 0,
+        vertices: 0,
+        llm_note: llm_note.to_string(),
+        review: error.to_string(),
+        critique: String::new(),
+        retry_used,
+        views: Default::default(),
+    }
+}
+
+fn status_error(loaded: &WebState) -> String {
+    loaded
+        .status
+        .get("error")
+        .and_then(Value::as_str)
+        .unwrap_or("inspect 未通过")
+        .to_string()
+}
+
+fn save_views(state: &Mutex<WebState>, timeline: &Mutex<Timeline>, body: &[u8]) -> Value {
     let payload: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
     let Some(id) = payload.get("id").and_then(Value::as_u64) else {
         return json!({ "ok": false, "error": "缺少轮次 id" });
@@ -380,9 +474,111 @@ fn save_views(timeline: &Mutex<Timeline>, body: &[u8]) -> Value {
             Err(err) => return json!({ "ok": false, "error": err }),
         }
     }
-    match timeline.lock().expect("timeline").attach_views(id, decoded) {
-        Ok(round) => json!({ "ok": true, "round": round_json(&round) }),
-        Err(err) => json!({ "ok": false, "error": err }),
+    let attached = match timeline.lock().expect("timeline").attach_views(id, decoded.clone()) {
+        Ok(round) => round,
+        Err(err) => return json!({ "ok": false, "error": err }),
+    };
+    finish_review(state, timeline, attached, decoded)
+}
+
+fn finish_review(
+    state: &Mutex<WebState>,
+    timeline: &Mutex<Timeline>,
+    mut round: Round,
+    views: std::collections::HashMap<String, Vec<u8>>,
+) -> Value {
+    let store = |round: Round| {
+        timeline
+            .lock()
+            .expect("timeline")
+            .replace(round)
+            .unwrap_or_else(|_| Round {
+                id: 0,
+                prompt: String::new(),
+                script: String::new(),
+                ok: false,
+                error: "无法保存复查结果".to_string(),
+                inspect_text: String::new(),
+                engine_ms: 0.0,
+                triangles: 0,
+                vertices: 0,
+                llm_note: String::new(),
+                review: "无法保存复查结果".to_string(),
+                critique: String::new(),
+                retry_used: false,
+                views: Default::default(),
+            })
+    };
+    if model::vlm_endpoint().is_none() {
+        round.review = review_note(true);
+        round.critique.clear();
+        let stored = store(round);
+        return json!({ "ok": true, "round": round_json(&stored), "recapture": false, "agent": model::config_json() });
+    }
+    match model::review_views(&round.prompt, &views) {
+        Ok((revise, critique)) => {
+            round.critique = critique.clone();
+            if !revise {
+                round.review = format!("视觉复查通过。{critique}");
+                let stored = store(round);
+                return json!({ "ok": true, "round": round_json(&stored), "recapture": false });
+            }
+            if round.retry_used || model::llm_endpoint().is_none() {
+                let why = if round.retry_used {
+                    "已经改写过一次，停止。"
+                } else {
+                    "没有可用的语言模型，不能按视觉评语改写。"
+                };
+                round.review = format!("视觉复查提出修改。{critique} {why}");
+                let stored = store(round);
+                return json!({ "ok": true, "round": round_json(&stored), "recapture": false });
+            }
+            match model::rewrite_script(&round.prompt, &round.script, &critique) {
+                Ok(rewritten) => {
+                    round.retry_used = true;
+                    let name = state.lock().expect("web state").name.clone();
+                    let path = state.lock().expect("web state").script_path.clone();
+                    let loaded = evaluate_script(&name, &path, rewritten.clone());
+                    if loaded.status.get("ok").and_then(Value::as_bool) == Some(true) {
+                        round.ok = true;
+                        round.error.clear();
+                        round.script = rewritten.clone();
+                        round.views.clear();
+                        round.inspect_text = loaded
+                            .status
+                            .get("inspect_text")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string();
+                        round.review = format!("视觉复查提出修改，已做一次改写重试。{critique}");
+                        *state.lock().expect("web state") = loaded;
+                        let stored = store(round);
+                        json!({
+                            "ok": true,
+                            "round": round_json(&stored),
+                            "recapture": true,
+                            "script": rewritten,
+                        })
+                    } else {
+                        round.ok = false;
+                        round.error = status_error(&loaded);
+                        round.review = format!("视觉改写后 inspect 未通过：{}", round.error);
+                        let stored = store(round);
+                        json!({ "ok": false, "error": stored.error, "round": round_json(&stored), "recapture": false })
+                    }
+                }
+                Err(err) => {
+                    round.review = format!("视觉复查提出修改，改写失败：{err}");
+                    let stored = store(round);
+                    json!({ "ok": true, "round": round_json(&stored), "recapture": false })
+                }
+            }
+        }
+        Err(err) => {
+            round.review = format!("视觉复查未能完成：{err}");
+            let stored = store(round);
+            json!({ "ok": true, "round": round_json(&stored), "recapture": false })
+        }
     }
 }
 
