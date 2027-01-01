@@ -1,7 +1,7 @@
 use serde_json::{json, Value};
 
-pub fn export_check(glb: &[u8], inspect_triangles: u64) -> Value {
-    match read_glb(glb) {
+pub fn export_check(glb: &[u8], inspect_triangles: u64, script: &str) -> Value {
+    match read_glb(glb, script) {
         Ok(check) => {
             let mut value = check;
             if let Some(object) = value.as_object_mut() {
@@ -32,7 +32,7 @@ pub fn part_tree(glb: &[u8]) -> Value {
     }
 }
 
-fn read_glb(glb: &[u8]) -> Result<Value, String> {
+fn read_glb(glb: &[u8], script: &str) -> Result<Value, String> {
     let (gltf, blob) = split_glb(glb)?;
     let nodes = gltf
         .get("nodes")
@@ -54,7 +54,6 @@ fn read_glb(glb: &[u8]) -> Result<Value, String> {
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let scale = unit_scale(&unit);
-    let parents = parent_map(&nodes);
     let mut min = [f64::INFINITY; 3];
     let mut max = [f64::NEG_INFINITY; 3];
     let mut glb_triangles = 0u64;
@@ -64,61 +63,28 @@ fn read_glb(glb: &[u8]) -> Result<Value, String> {
     let mut normals_missing = 0u64;
     let mut pivots = Vec::new();
 
-    for (index, node) in nodes.iter().enumerate() {
-        let name = node
-            .get("name")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
-        if name.is_empty() {
-            unnamed += 1;
-        }
-        let origin = world_origin(&nodes, &parents, index);
-        let scene = yup_point_to_scene(origin, scale);
-        let extras_pivot = node
-            .pointer("/extras/pivot")
-            .cloned()
-            .unwrap_or(Value::Null);
-        pivots.push(json!({
-            "name": if name.is_empty() { format!("node_{index}") } else { name.clone() },
-            "scene_origin": scene,
-            "gltf_origin_m": origin,
-            "pivot": extras_pivot,
-            "at_world_origin": scene.iter().all(|value| value.abs() < 1e-6),
-        }));
-        let Some(mesh_index) = node.get("mesh").and_then(Value::as_u64) else {
-            continue;
-        };
-        mesh_nodes += 1;
-        let Some(mesh) = meshes.get(mesh_index as usize) else {
-            continue;
-        };
-        let primitives = mesh
-            .get("primitives")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        for primitive in primitives {
-            if primitive.pointer("/attributes/NORMAL").is_none() {
-                normals_missing += 1;
-            }
-            if let Some(attrs) = primitive.get("attributes").and_then(Value::as_object) {
-                for key in attrs.keys() {
-                    if key.starts_with("TEXCOORD_") && !uv_channels.contains(key) {
-                        uv_channels.push(key.clone());
-                    }
-                }
-            }
-            glb_triangles += primitive_triangles(&gltf, &primitive);
-            for point in read_positions(&gltf, blob, &primitive)? {
-                let world = world_point(&nodes, &parents, index, point);
-                let scene_point = yup_point_to_scene(world, scale);
-                for axis in 0..3 {
-                    min[axis] = min[axis].min(scene_point[axis]);
-                    max[axis] = max[axis].max(scene_point[axis]);
-                }
-            }
-        }
+    let mut node_bounds: Vec<Option<([f64; 3], [f64; 3])>> = vec![None; nodes.len()];
+    let mut node_origins = vec![[0.0; 3]; nodes.len()];
+    for root in scene_roots(&gltf, nodes.len()) {
+        walk_scene(
+            root,
+            identity_matrix(),
+            &nodes,
+            &meshes,
+            &gltf,
+            blob,
+            scale,
+            &mut min,
+            &mut max,
+            &mut glb_triangles,
+            &mut mesh_nodes,
+            &mut unnamed,
+            &mut normals_missing,
+            &mut uv_channels,
+            &mut pivots,
+            &mut node_bounds,
+            &mut node_origins,
+        )?;
     }
     if !min[0].is_finite() {
         min = [0.0; 3];
@@ -153,9 +119,18 @@ fn read_glb(glb: &[u8]) -> Result<Value, String> {
         .unwrap_or(0);
     uv_channels.sort();
     let bottom_center = bottom_center(&min, &max, &size);
+    let declared = if script.trim().is_empty() {
+        gltf.pointer("/asset/extras/pivot")
+            .and_then(Value::as_str)
+            .map(|value| format!("# pivot {value}"))
+            .unwrap_or_default()
+    } else {
+        script.to_string()
+    };
+    let pivot = pivot_report(&declared, &nodes, &node_origins, &node_bounds, &min, &max, &size);
     Ok(json!({
         "ok": true,
-        "source": "final GLB",
+        "source": "final GLB world-space vertices",
         "unit": unit,
         "file_unit": "m",
         "sculta_yup": yup,
@@ -167,7 +142,8 @@ fn read_glb(glb: &[u8]) -> Result<Value, String> {
         "bbox": { "min": min, "max": max, "size": size },
         "size": size,
         "pivot_at_bottom_center": bottom_center,
-        "pivot_note": "bottom-center 只比较整体包围盒，不是节点原点。",
+        "pivot_note": pivot.get("note").cloned().unwrap_or(Value::Null),
+        "pivot": pivot,
         "node_pivots": pivots,
         "hierarchy": tree_from_gltf(&gltf),
         "materials": materials,
@@ -329,105 +305,6 @@ fn split_glb(glb: &[u8]) -> Result<(Value, &[u8]), String> {
     Ok((gltf, blob))
 }
 
-fn parent_map(nodes: &[Value]) -> std::collections::HashMap<usize, usize> {
-    let mut parents = std::collections::HashMap::new();
-    for (index, node) in nodes.iter().enumerate() {
-        if let Some(children) = node.get("children").and_then(Value::as_array) {
-            for child in children {
-                if let Some(child_index) = child.as_u64() {
-                    parents.insert(child_index as usize, index);
-                }
-            }
-        }
-    }
-    parents
-}
-
-fn world_origin(
-    nodes: &[Value],
-    parents: &std::collections::HashMap<usize, usize>,
-    index: usize,
-) -> [f64; 3] {
-    world_point(nodes, parents, index, [0.0, 0.0, 0.0])
-}
-
-fn world_point(
-    nodes: &[Value],
-    parents: &std::collections::HashMap<usize, usize>,
-    index: usize,
-    point: [f32; 3],
-) -> [f64; 3] {
-    let mut chain = vec![index];
-    let mut current = index;
-    while let Some(parent) = parents.get(&current) {
-        chain.push(*parent);
-        current = *parent;
-    }
-    let mut transformed = point;
-    for node_index in chain {
-        if let Some(node) = nodes.get(node_index) {
-            transformed = apply_node_transform(node, transformed);
-        }
-    }
-    [
-        transformed[0] as f64,
-        transformed[1] as f64,
-        transformed[2] as f64,
-    ]
-}
-
-fn apply_node_transform(node: &Value, point: [f32; 3]) -> [f32; 3] {
-    let mut out = point;
-    if let Some(scale) = node.get("scale").and_then(Value::as_array) {
-        out[0] *= scale.first().and_then(Value::as_f64).unwrap_or(1.0) as f32;
-        out[1] *= scale.get(1).and_then(Value::as_f64).unwrap_or(1.0) as f32;
-        out[2] *= scale.get(2).and_then(Value::as_f64).unwrap_or(1.0) as f32;
-    }
-    if let Some(rotation) = node.get("rotation").and_then(Value::as_array) {
-        let matrix = quat_matrix(
-            rotation.first().and_then(Value::as_f64).unwrap_or(0.0) as f32,
-            rotation.get(1).and_then(Value::as_f64).unwrap_or(0.0) as f32,
-            rotation.get(2).and_then(Value::as_f64).unwrap_or(0.0) as f32,
-            rotation.get(3).and_then(Value::as_f64).unwrap_or(1.0) as f32,
-        );
-        out = rotate(matrix, out);
-    }
-    if let Some(translation) = node.get("translation").and_then(Value::as_array) {
-        out[0] += translation.first().and_then(Value::as_f64).unwrap_or(0.0) as f32;
-        out[1] += translation.get(1).and_then(Value::as_f64).unwrap_or(0.0) as f32;
-        out[2] += translation.get(2).and_then(Value::as_f64).unwrap_or(0.0) as f32;
-    }
-    out
-}
-
-fn quat_matrix(x: f32, y: f32, z: f32, w: f32) -> [[f32; 3]; 3] {
-    [
-        [
-            1.0 - 2.0 * (y * y + z * z),
-            2.0 * (x * y - z * w),
-            2.0 * (x * z + y * w),
-        ],
-        [
-            2.0 * (x * y + z * w),
-            1.0 - 2.0 * (x * x + z * z),
-            2.0 * (y * z - x * w),
-        ],
-        [
-            2.0 * (x * z - y * w),
-            2.0 * (y * z + x * w),
-            1.0 - 2.0 * (x * x + y * y),
-        ],
-    ]
-}
-
-fn rotate(matrix: [[f32; 3]; 3], v: [f32; 3]) -> [f32; 3] {
-    [
-        matrix[0][0] * v[0] + matrix[0][1] * v[1] + matrix[0][2] * v[2],
-        matrix[1][0] * v[0] + matrix[1][1] * v[1] + matrix[1][2] * v[2],
-        matrix[2][0] * v[0] + matrix[2][1] * v[1] + matrix[2][2] * v[2],
-    ]
-}
-
 fn read_positions(gltf: &Value, blob: &[u8], primitive: &Value) -> Result<Vec<[f32; 3]>, String> {
     let index = primitive
         .pointer("/attributes/POSITION")
@@ -468,4 +345,378 @@ fn read_positions(gltf: &Value, blob: &[u8], primitive: &Value) -> Result<Vec<[f
         ]);
     }
     Ok(points)
+}
+
+fn scene_roots(gltf: &Value, node_count: usize) -> Vec<usize> {
+    let scenes = gltf.get("scenes").and_then(Value::as_array);
+    let scene_index = gltf.get("scene").and_then(Value::as_u64).unwrap_or(0) as usize;
+    if let Some(nodes) = scenes
+        .and_then(|items| items.get(scene_index))
+        .and_then(|scene| scene.get("nodes"))
+        .and_then(Value::as_array)
+    {
+        return nodes
+            .iter()
+            .filter_map(Value::as_u64)
+            .map(|index| index as usize)
+            .collect();
+    }
+    (0..node_count).collect()
+}
+
+fn identity_matrix() -> [f64; 16] {
+    [
+        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+    ]
+}
+
+fn mul_matrix(left: [f64; 16], right: [f64; 16]) -> [f64; 16] {
+    let mut out = [0.0; 16];
+    for col in 0..4 {
+        for row in 0..4 {
+            out[col * 4 + row] = left[row] * right[col * 4]
+                + left[4 + row] * right[col * 4 + 1]
+                + left[8 + row] * right[col * 4 + 2]
+                + left[12 + row] * right[col * 4 + 3];
+        }
+    }
+    out
+}
+
+fn transform_matrix(matrix: [f64; 16], point: [f64; 3]) -> [f64; 3] {
+    [
+        matrix[0] * point[0] + matrix[4] * point[1] + matrix[8] * point[2] + matrix[12],
+        matrix[1] * point[0] + matrix[5] * point[1] + matrix[9] * point[2] + matrix[13],
+        matrix[2] * point[0] + matrix[6] * point[1] + matrix[10] * point[2] + matrix[14],
+    ]
+}
+
+fn node_matrix(node: &Value) -> [f64; 16] {
+    if let Some(values) = node.get("matrix").and_then(Value::as_array) {
+        if values.len() == 16 {
+            let mut matrix = [0.0; 16];
+            for (index, value) in values.iter().enumerate() {
+                matrix[index] = value.as_f64().unwrap_or(0.0);
+            }
+            return matrix;
+        }
+    }
+    let translation = read_vec3(node.get("translation"), [0.0, 0.0, 0.0]);
+    let scale = read_vec3(node.get("scale"), [1.0, 1.0, 1.0]);
+    let rotation = node
+        .get("rotation")
+        .and_then(Value::as_array)
+        .map(|values| {
+            [
+                values.first().and_then(Value::as_f64).unwrap_or(0.0),
+                values.get(1).and_then(Value::as_f64).unwrap_or(0.0),
+                values.get(2).and_then(Value::as_f64).unwrap_or(0.0),
+                values.get(3).and_then(Value::as_f64).unwrap_or(1.0),
+            ]
+        })
+        .unwrap_or([0.0, 0.0, 0.0, 1.0]);
+    trs_matrix(translation, rotation, scale)
+}
+
+fn read_vec3(value: Option<&Value>, default: [f64; 3]) -> [f64; 3] {
+    value
+        .and_then(Value::as_array)
+        .map(|values| {
+            [
+                values.first().and_then(Value::as_f64).unwrap_or(default[0]),
+                values.get(1).and_then(Value::as_f64).unwrap_or(default[1]),
+                values.get(2).and_then(Value::as_f64).unwrap_or(default[2]),
+            ]
+        })
+        .unwrap_or(default)
+}
+
+fn trs_matrix(translation: [f64; 3], rotation: [f64; 4], scale: [f64; 3]) -> [f64; 16] {
+    let [x, y, z, w] = rotation;
+    let xx = x * x;
+    let yy = y * y;
+    let zz = z * z;
+    let xy = x * y;
+    let xz = x * z;
+    let yz = y * z;
+    let wx = w * x;
+    let wy = w * y;
+    let wz = w * z;
+    [
+        (1.0 - 2.0 * (yy + zz)) * scale[0],
+        (2.0 * (xy + wz)) * scale[0],
+        (2.0 * (xz - wy)) * scale[0],
+        0.0,
+        (2.0 * (xy - wz)) * scale[1],
+        (1.0 - 2.0 * (xx + zz)) * scale[1],
+        (2.0 * (yz + wx)) * scale[1],
+        0.0,
+        (2.0 * (xz + wy)) * scale[2],
+        (2.0 * (yz - wx)) * scale[2],
+        (1.0 - 2.0 * (xx + yy)) * scale[2],
+        0.0,
+        translation[0],
+        translation[1],
+        translation[2],
+        1.0,
+    ]
+}
+
+#[allow(clippy::too_many_arguments)]
+fn walk_scene(
+    index: usize,
+    parent: [f64; 16],
+    nodes: &[Value],
+    meshes: &[Value],
+    gltf: &Value,
+    blob: &[u8],
+    scale: f64,
+    min: &mut [f64; 3],
+    max: &mut [f64; 3],
+    glb_triangles: &mut u64,
+    mesh_nodes: &mut u64,
+    unnamed: &mut u64,
+    normals_missing: &mut u64,
+    uv_channels: &mut Vec<String>,
+    pivots: &mut Vec<Value>,
+    node_bounds: &mut [Option<([f64; 3], [f64; 3])>],
+    node_origins: &mut [[f64; 3]],
+) -> Result<(), String> {
+    let node = nodes
+        .get(index)
+        .ok_or_else(|| format!("GLB 节点 {index} 缺失"))?;
+    let world = mul_matrix(parent, node_matrix(node));
+    let origin = transform_matrix(world, [0.0, 0.0, 0.0]);
+    let scene_origin = yup_point_to_scene(origin, scale);
+    if let Some(slot) = node_origins.get_mut(index) {
+        *slot = scene_origin;
+    }
+    let name = node
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    if name.is_empty() {
+        *unnamed += 1;
+    }
+    pivots.push(json!({
+        "name": if name.is_empty() { format!("node_{index}") } else { name.clone() },
+        "scene_origin": scene_origin,
+        "gltf_origin_m": origin,
+        "pivot": node.pointer("/extras/pivot").cloned().unwrap_or(Value::Null),
+        "at_world_origin": scene_origin.iter().all(|value| value.abs() < 1e-6),
+    }));
+    if let Some(mesh_index) = node.get("mesh").and_then(Value::as_u64) {
+        *mesh_nodes += 1;
+        if let Some(mesh) = meshes.get(mesh_index as usize) {
+            let mut local_min = [f64::INFINITY; 3];
+            let mut local_max = [f64::NEG_INFINITY; 3];
+            if let Some(primitives) = mesh.get("primitives").and_then(Value::as_array) {
+                for primitive in primitives {
+                    if primitive.pointer("/attributes/NORMAL").is_none() {
+                        *normals_missing += 1;
+                    }
+                    if let Some(attrs) = primitive.get("attributes").and_then(Value::as_object) {
+                        for key in attrs.keys() {
+                            if key.starts_with("TEXCOORD_") && !uv_channels.contains(key) {
+                                uv_channels.push(key.clone());
+                            }
+                        }
+                    }
+                    *glb_triangles += primitive_triangles(gltf, primitive);
+                    for point in read_positions(gltf, blob, primitive)? {
+                        let world_point = transform_matrix(
+                            world,
+                            [point[0] as f64, point[1] as f64, point[2] as f64],
+                        );
+                        let scene_point = yup_point_to_scene(world_point, scale);
+                        for axis in 0..3 {
+                            min[axis] = min[axis].min(scene_point[axis]);
+                            max[axis] = max[axis].max(scene_point[axis]);
+                            local_min[axis] = local_min[axis].min(scene_point[axis]);
+                            local_max[axis] = local_max[axis].max(scene_point[axis]);
+                        }
+                    }
+                }
+            }
+            if local_min[0].is_finite() {
+                if let Some(slot) = node_bounds.get_mut(index) {
+                    *slot = Some((local_min, local_max));
+                }
+            }
+        }
+    }
+    if let Some(children) = node.get("children").and_then(Value::as_array) {
+        for child in children.iter().filter_map(Value::as_u64) {
+            walk_scene(
+                child as usize,
+                world,
+                nodes,
+                meshes,
+                gltf,
+                blob,
+                scale,
+                min,
+                max,
+                glb_triangles,
+                mesh_nodes,
+                unnamed,
+                normals_missing,
+                uv_channels,
+                pivots,
+                node_bounds,
+                node_origins,
+            )?;
+        }
+    }
+    Ok(())
+}
+
+fn pivot_report(
+    script: &str,
+    nodes: &[Value],
+    origins: &[[f64; 3]],
+    bounds: &[Option<([f64; 3], [f64; 3])>],
+    min: &[f64; 3],
+    max: &[f64; 3],
+    size: &[f64; 3],
+) -> Value {
+    let mut mode = "bottom_center".to_string();
+    let mut target = String::new();
+    let mut expected = [0.0, 0.0, 0.0];
+    let mut declared = false;
+    for raw in script.lines() {
+        let line = raw.trim().trim_start_matches('#').trim();
+        let Some(body) = line.strip_prefix("pivot") else {
+            continue;
+        };
+        let body = body.trim().trim_start_matches(':').trim();
+        declared = true;
+        if body.starts_with("ground") {
+            mode = "ground".into();
+            target = body
+                .trim_start_matches("ground")
+                .trim()
+                .trim_start_matches('=')
+                .trim()
+                .trim_matches('"')
+                .to_string();
+        } else if body.starts_with("joint") {
+            mode = "joint".into();
+            let rest = body.trim_start_matches("joint").trim().trim_start_matches('=');
+            target = rest
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .trim_matches('"')
+                .to_string();
+            if let Some(at) = rest.find("at=") {
+                let nums: Vec<f64> = rest[at + 3..]
+                    .trim()
+                    .trim_start_matches('(')
+                    .trim_end_matches(')')
+                    .split(',')
+                    .filter_map(|item| item.trim().parse().ok())
+                    .collect();
+                if nums.len() == 3 {
+                    expected = [nums[0], nums[1], nums[2]];
+                }
+            }
+        } else {
+            mode = "bottom_center".into();
+        }
+        break;
+    }
+    let tol = size[0].max(size[1]).max(size[2]).max(1.0) * 0.01;
+    let (ok, actual, note) = if mode == "ground" {
+        match nodes.iter().position(|node| node.get("name").and_then(Value::as_str) == Some(target.as_str())) {
+            Some(index) => {
+                let (gmin, gmax) = subtree_bounds(nodes, bounds, index).unwrap_or((*min, *max));
+                let actual = [(gmin[0] + gmax[0]) * 0.5, (gmin[1] + gmax[1]) * 0.5, gmin[2]];
+                expected = [actual[0], actual[1], 0.0];
+                (
+                    (actual[2] - expected[2]).abs() <= tol,
+                    actual,
+                    format!("接地组 {target} 的最低点应在 Z = 0"),
+                )
+            }
+            None => (false, [0.0; 3], format!("找不到接地组 {target}")),
+        }
+    } else if mode == "joint" {
+        match nodes.iter().position(|node| node.get("name").and_then(Value::as_str) == Some(target.as_str())) {
+            Some(index) => {
+                let actual = origins.get(index).copied().unwrap_or([0.0; 3]);
+                (
+                    (0..3).all(|axis| (actual[axis] - expected[axis]).abs() <= tol),
+                    actual,
+                    format!("关节 {target} 应位于声明位置"),
+                )
+            }
+            None => (false, [0.0; 3], format!("找不到关节 {target}")),
+        }
+    } else {
+        let actual = [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5, min[2]];
+        expected = [0.0, 0.0, 0.0];
+        (
+            actual[0].abs() <= tol.max(size[0] * 0.02)
+                && actual[1].abs() <= tol.max(size[1] * 0.02)
+                && actual[2].abs() <= tol.max(size[2] * 0.01),
+            actual,
+            "整体底部中心应落在原点".to_string(),
+        )
+    };
+    let warning = if ok {
+        Value::Null
+    } else {
+        json!(format!(
+            "{note}；期望 ({:.4}, {:.4}, {:.4})，实际 ({:.4}, {:.4}, {:.4})",
+            expected[0], expected[1], expected[2], actual[0], actual[1], actual[2]
+        ))
+    };
+    json!({
+        "declared": declared,
+        "mode": mode,
+        "ok": ok,
+        "expected": expected,
+        "actual": actual,
+        "note": note,
+        "warning": warning,
+    })
+}
+
+fn subtree_bounds(
+    nodes: &[Value],
+    bounds: &[Option<([f64; 3], [f64; 3])>],
+    index: usize,
+) -> Option<([f64; 3], [f64; 3])> {
+    let mut min = [f64::INFINITY; 3];
+    let mut max = [f64::NEG_INFINITY; 3];
+    let mut found = false;
+    fn visit(
+        nodes: &[Value],
+        bounds: &[Option<([f64; 3], [f64; 3])>],
+        index: usize,
+        min: &mut [f64; 3],
+        max: &mut [f64; 3],
+        found: &mut bool,
+    ) {
+        if let Some(Some((bmin, bmax))) = bounds.get(index) {
+            *found = true;
+            for axis in 0..3 {
+                min[axis] = min[axis].min(bmin[axis]);
+                max[axis] = max[axis].max(bmax[axis]);
+            }
+        }
+        if let Some(children) = nodes
+            .get(index)
+            .and_then(|node| node.get("children"))
+            .and_then(Value::as_array)
+        {
+            for child in children.iter().filter_map(Value::as_u64) {
+                visit(nodes, bounds, child as usize, min, max, found);
+            }
+        }
+    }
+    visit(nodes, bounds, index, &mut min, &mut max, &mut found);
+    found.then_some((min, max))
 }

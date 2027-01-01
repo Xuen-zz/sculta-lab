@@ -375,6 +375,37 @@ pub fn execute(req: &BuildRequest) -> Receipt {
         });
     }
 
+    let export_check = if run_glb.is_file() {
+        crate::export_check::from_glb_path(
+            &run_glb,
+            metrics_triangles,
+            geom.as_ref().map(|report| report.bbox.size),
+            &script_text,
+        )
+    } else {
+        serde_json::Value::Null
+    };
+    if let Some(note) = export_check
+        .pointer("/size_compare/note")
+        .and_then(|value| value.as_str())
+    {
+        if export_check.get("ok").and_then(|value| value.as_bool()) == Some(false) {
+            let source = export_check.pointer("/size_compare/source_size");
+            let glb = export_check.pointer("/size_compare/glb_size");
+            let delta = export_check.pointer("/size_compare/delta");
+            warnings.push(format!(
+                "{note}; source {:?}, exported GLB {:?}, delta {:?}",
+                source, glb, delta
+            ));
+        }
+    }
+    if let Some(warning) = export_check
+        .pointer("/pivot/warning")
+        .and_then(|value| value.as_str())
+    {
+        warnings.push(warning.to_string());
+    }
+
     let ok = engine_ok && errors.is_empty() && run_glb.is_file() && run_preview.is_file();
     if ok || run_glb.is_file() {
         let _ = std::fs::copy(&run_glb, req.out_dir.join("model.glb"));
@@ -415,11 +446,7 @@ pub fn execute(req: &BuildRequest) -> Receipt {
             .unwrap_or_else(|| Receipt::failed(run_id.clone(), 0, Vec::new()).metrics),
         warnings,
         errors,
-        export_check: if run_glb.is_file() {
-            crate::export_check::from_glb_path(&run_glb, metrics_triangles)
-        } else {
-            serde_json::Value::Null
-        },
+        export_check,
     };
     write_receipt(&run_dir, &receipt);
     let _ = std::fs::write(

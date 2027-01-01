@@ -38,6 +38,13 @@ pub fn serve() {
     let listener = TcpListener::bind(&addr).unwrap_or_else(|err| {
         panic!("无法在 {addr} 启动本地查看页：{err}");
     });
+    let identity = server_identity();
+    println!(
+        "Sculta Lab {}  commit {}  cwd {}",
+        identity["version"].as_str().unwrap_or("0.3.0"),
+        identity["commit"].as_str().unwrap_or("unknown"),
+        identity["cwd"].as_str().unwrap_or("")
+    );
     println!("Sculta 本地查看页：http://{addr}/");
     println!("尚未载入模型，等待选择脚本或 GLB。");
 
@@ -132,7 +139,7 @@ fn evaluate_script_with_baseline(
             let faces = face_map(&glb, &parts).unwrap_or_else(|err| {
                 json!({ "count": 0, "faces": [], "error": err })
             });
-            let check = export_check(&glb, triangles);
+            let check = export_check(&glb, triangles, &script);
             let tree = part_tree(&glb);
             WebState {
                 name: name.to_string(),
@@ -261,6 +268,21 @@ fn handle_client(
             };
             let body = serde_json::to_vec(&next).unwrap_or_else(|_| b"{}".to_vec());
             write_response(&mut stream, code, "application/json; charset=utf-8", &body, false)
+        }
+        ("GET" | "HEAD", "/version.json") => {
+            let body = serde_json::to_vec(&server_identity()).unwrap_or_else(|_| b"{}".to_vec());
+            write_response(
+                &mut stream,
+                200,
+                "application/json; charset=utf-8",
+                &body,
+                head_only,
+            )
+        }
+        ("POST", "/export-check") => {
+            let check = export_check(&request.body, 0, "");
+            let body = serde_json::to_vec(&check).unwrap_or_else(|_| b"{}".to_vec());
+            write_response(&mut stream, 200, "application/json; charset=utf-8", &body, false)
         }
         ("GET" | "HEAD", "/status.json") => {
             let body = {
@@ -1184,4 +1206,47 @@ fn write_response(
         stream.write_all(body)?;
     }
     stream.flush()
+}
+
+fn server_identity() -> Value {
+    let root = repo_root();
+    let cwd = std::env::current_dir()
+        .map(|path| path.display().to_string())
+        .unwrap_or_default();
+    json!({
+        "name": "Sculta Lab",
+        "version": app_version(),
+        "commit": build_commit(&root),
+        "root": root.display().to_string(),
+        "cwd": cwd,
+    })
+}
+
+fn app_version() -> String {
+    std::env::var("SCULTA_APP_VERSION").unwrap_or_else(|_| "0.3.0".to_string())
+}
+
+fn build_commit(root: &Path) -> String {
+    if let Ok(value) = std::env::var("SCULTA_BUILD_COMMIT") {
+        if !value.trim().is_empty() {
+            return value;
+        }
+    }
+    if let Ok(text) = fs::read_to_string(root.join("PACKAGE_ID")) {
+        for line in text.lines() {
+            if let Some(commit) = line.strip_prefix("viewer=") {
+                return commit.trim().to_string();
+            }
+        }
+    }
+    let output = std::process::Command::new("git")
+        .args(["rev-parse", "--short", "HEAD"])
+        .current_dir(root)
+        .output();
+    output
+        .ok()
+        .and_then(|out| String::from_utf8(out.stdout).ok())
+        .map(|text| text.trim().to_string())
+        .filter(|text| !text.is_empty())
+        .unwrap_or_else(|| "unknown".to_string())
 }

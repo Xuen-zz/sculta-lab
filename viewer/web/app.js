@@ -35,6 +35,10 @@ const exportCheckEl = document.getElementById("export-check");
 const nodeDetailEl = document.getElementById("node-detail");
 const errorBannerEl = document.getElementById("error-banner");
 const updateNoteEl = document.getElementById("update-note");
+const serverVersionEl = document.getElementById("server-version");
+const poseAngleEl = document.getElementById("pose-angle");
+const poseNoteEl = document.getElementById("pose-note");
+const appEl = document.getElementById("app");
 
 let timelineRounds = [];
 let currentModelKey = "";
@@ -46,6 +50,9 @@ let animPlaying = false;
 let animScrubbing = false;
 let selectedNode = null;
 let localAxes = null;
+let pivotMarker = null;
+let connectionLine = null;
+let defaultPose = new Map();
 let hiddenOthers = false;
 let lastGlbBytes = null;
 let errorLine = 0;
@@ -227,6 +234,8 @@ function setupAnimations(clips) {
 function clearSelectionOverlay() {
   if (localAxes && localAxes.parent) localAxes.parent.remove(localAxes);
   localAxes = null;
+  if (pivotMarker && pivotMarker.parent) pivotMarker.parent.remove(pivotMarker);
+  pivotMarker = null;
   for (const [mesh, material] of highlightMaterialStore) {
     mesh.material = material;
   }
@@ -245,6 +254,8 @@ function clearModel() {
   clearHighlight();
   clearSelectionOverlay();
   stopAnimation();
+  clearConnectionLine();
+  defaultPose = new Map();
   if (!modelRoot) return;
   scene.remove(modelRoot);
   modelRoot.traverse((obj) => {
@@ -423,6 +434,14 @@ function selectPart(object, hideOthers) {
   localAxes = new THREE.AxesHelper(Math.max(fittedRadius * 0.35, 0.02));
   localAxes.userData.skipMode = true;
   object.add(localAxes);
+  pivotMarker = new THREE.Mesh(
+    new THREE.SphereGeometry(Math.max(fittedRadius * 0.025, 0.008), 16, 12),
+    new THREE.MeshBasicMaterial({ color: 0x2563eb }),
+  );
+  pivotMarker.userData.skipMode = true;
+  object.add(pivotMarker);
+  poseAngleEl.value = "0";
+  poseNoteEl.textContent = `正在查看 ${object.name || "未命名"} 的局部轴和枢轴。滑条绕该节点局部轴临时转动。`;
   if (hideOthers) {
     hiddenOthers = true;
     const keep = new Set();
@@ -448,18 +467,28 @@ function selectPart(object, hideOthers) {
 }
 
 function renderExportCheck(check, displayedTriangles) {
-  if (!check || check.ok === false) {
+  if (!check || (check.ok === false && !check.bbox)) {
     exportCheckEl.textContent = (check && check.error) || "尚未读取 GLB";
     return;
   }
   const size = check.size || (check.bbox && check.bbox.size) || [0, 0, 0];
   const unit = check.unit || "";
+  const pivot = check.pivot || {};
+  const expected = pivot.expected || [];
+  const actual = pivot.actual || [];
   const lines = [
     `来源：${check.source || "final GLB"}`,
     `脚本单位 ${unit}，文件坐标是米`,
-    `尺寸 ${Number(size[0]).toFixed(2)} × ${Number(size[1]).toFixed(2)} × ${Number(size[2]).toFixed(2)} ${unit}`,
+    `尺寸 ${Number(size[0]).toFixed(3)} × ${Number(size[1]).toFixed(3)} × ${Number(size[2]).toFixed(3)} ${unit}`,
     check.orientation || "",
-    `包围盒底部中心：${check.pivot_at_bottom_center ? "是" : "否"}。${check.pivot_note || "这只比较整体包围盒，不是节点原点。"}`,
+    pivot.note || "",
+    expected.length === 3
+      ? `枢轴期望 (${expected.map((value) => Number(value).toFixed(3)).join(", ")})，实际 (${actual.map((value) => Number(value).toFixed(3)).join(", ")})`
+      : "",
+    pivot.warning || "",
+    check.size_compare && check.size_compare.compared
+      ? `源场景尺寸与导出 GLB：${check.size_compare.match ? "一致" : "超出公差"}`
+      : "",
     `材质 ${check.materials ?? "—"}`,
     `UV：${(check.uv_channels || []).length ? check.uv_channels.join(", ") : "没有 UV 通道"}`,
     `导出 GLB 三角面 ${check.glb_triangles ?? displayedTriangles}`,
@@ -538,6 +567,8 @@ async function showStatus(status, fit) {
   clearModel();
   modelRoot = gltf.scene;
   scene.add(modelRoot);
+  rememberPose(modelRoot);
+  drawConnectionLine();
   applyMode(renderMode);
   setupAnimations(gltf.animations || []);
   renderPartTree();
@@ -555,6 +586,7 @@ async function showStatus(status, fit) {
   const warningText = warnings.length ? ` · 警告 ${warnings.length}` : "";
   const engineTris = Number(status.triangles) || 0;
   const glbTris = countExportedGlbTriangles(modelRoot);
+  compareViewportSize(status.export_check);
   renderExportCheck(status.export_check, glbTris);
   const unitText = status.unit ? ` · ${status.unit}` : "";
   setStatus(
@@ -586,8 +618,17 @@ async function showExternalGlb(name, buffer) {
   pickMetaEl.textContent = "";
   warningsEl.textContent = "外部 GLB 未做连通性检查";
   wasmNote = "已载入外部 GLB";
+  rememberPose(modelRoot);
+  drawConnectionLine();
   const glbTris = countExportedGlbTriangles(modelRoot);
-  const check = inspectGlbBytes(buffer);
+  let check = inspectGlbBytes(buffer);
+  try {
+    const serverCheck = await fetch("/export-check", { method: "POST", body: buffer }).then((res) => res.json());
+    if (serverCheck && serverCheck.bbox) check = serverCheck;
+  } catch (err) {
+    check = inspectGlbBytes(buffer);
+  }
+  compareViewportSize(check);
   renderExportCheck(check, glbTris);
   setStatus(`${name} · 引擎三角面 — · 导出 GLB 三角面 ${glbTris} · ${wasmNote}`, false);
 }
@@ -888,6 +929,10 @@ document.getElementById("recompute").addEventListener("click", () => recompute({
 document.getElementById("fit").addEventListener("click", () => {
   if (modelRoot) fitCamera(modelRoot);
 });
+document.getElementById("fill-viewport").addEventListener("click", () => setViewportFill(true));
+document.getElementById("viewport-exit").addEventListener("click", () => setViewportFill(false));
+poseAngleEl.addEventListener("input", () => poseSelected(Number(poseAngleEl.value)));
+document.getElementById("restore-pose").addEventListener("click", restorePose);
 document.getElementById("hide-others").addEventListener("click", () => {
   if (selectedNode) selectPart(selectedNode, true);
 });
@@ -932,10 +977,12 @@ let viewerBusy = false;
 
 Promise.all([
   fetch("/status.json").then((res) => res.json()),
+  fetch("/version.json").then((res) => res.json()).catch(() => null),
   refreshModelList(),
   refreshTimeline(false),
 ])
-  .then(([status]) => {
+  .then(([status, identity]) => {
+    showServerVersion(identity);
     pageRevision = status.revision || 0;
     if (status.empty || !status.script_path) {
       setModelTitle("");
@@ -950,6 +997,27 @@ Promise.all([
     return showStatus(status, true);
   })
   .catch((err) => setStatus(String(err), true));
+
+const sampleGlb = new URLSearchParams(location.search).get("glb");
+if (sampleGlb && sampleGlb.startsWith("/samples/") && !sampleGlb.includes("..")) {
+  fetch(sampleGlb)
+    .then((res) => res.arrayBuffer())
+    .then((buffer) => showExternalGlb(sampleGlb.split("/").pop(), buffer))
+    .then(() => {
+      const selectName = new URLSearchParams(location.search).get("select");
+      const node = selectName ? findNodeByName(selectName) : null;
+      if (node) {
+        selectPart(node, false);
+        const pose = Number(new URLSearchParams(location.search).get("pose") || "0");
+        if (pose) {
+          poseAngleEl.value = String(pose);
+          poseSelected(pose);
+        }
+      }
+      if (new URLSearchParams(location.search).get("fill") === "1") setViewportFill(true);
+    })
+    .catch((err) => setStatus(String(err), true));
+}
 
 setInterval(async () => {
   if (viewerBusy) return;
@@ -970,10 +1038,129 @@ setInterval(async () => {
   }
 }, 1000);
 
+function showServerVersion(identity) {
+  if (!identity) {
+    serverVersionEl.textContent = "未能读取本地服务版本";
+    return;
+  }
+  serverVersionEl.textContent = `已连接 ${identity.name || "Sculta Lab"} ${identity.version || ""} · 提交 ${identity.commit || "unknown"} · ${identity.cwd || identity.root || ""}`;
+}
+
+function rememberPose(root) {
+  defaultPose = new Map();
+  if (!root) return;
+  root.traverse((obj) => {
+    defaultPose.set(obj, {
+      position: obj.position.clone(),
+      quaternion: obj.quaternion.clone(),
+      scale: obj.scale.clone(),
+    });
+  });
+}
+
+function poseSelected(degrees) {
+  if (!selectedNode) return;
+  const saved = defaultPose.get(selectedNode);
+  if (saved) selectedNode.quaternion.copy(saved.quaternion);
+  selectedNode.rotateZ(THREE.MathUtils.degToRad(degrees));
+  selectedNode.updateWorldMatrix(true, true);
+  poseNoteEl.textContent = `临时姿态 ${degrees.toFixed(0)}°。恢复默认姿态会回到导出时的朝向。`;
+}
+
+function restorePose() {
+  if (!modelRoot) return;
+  modelRoot.traverse((obj) => {
+    const saved = defaultPose.get(obj);
+    if (!saved) return;
+    obj.position.copy(saved.position);
+    obj.quaternion.copy(saved.quaternion);
+    obj.scale.copy(saved.scale);
+  });
+  poseAngleEl.value = "0";
+  poseNoteEl.textContent = "已恢复默认姿态。";
+  if (selectedNode) selectPart(selectedNode, false);
+}
+
+function connectionNodes() {
+  if (!modelRoot) return [];
+  const found = [];
+  modelRoot.traverse((obj) => {
+    const name = (obj.name || "").toLowerCase();
+    const marked = obj.userData && (obj.userData.connect || obj.userData.connection);
+    if (marked || name.includes("socket") || name.includes("connect") || name.startsWith("joint")) found.push(obj);
+  });
+  return found;
+}
+
+function clearConnectionLine() {
+  if (connectionLine) {
+    scene.remove(connectionLine);
+    connectionLine.geometry.dispose();
+    connectionLine.material.dispose();
+    connectionLine = null;
+  }
+}
+
+function drawConnectionLine() {
+  clearConnectionLine();
+  const nodes = connectionNodes();
+  if (nodes.length < 2) return;
+  const geometry = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+  connectionLine = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: 0x0f766e }));
+  connectionLine.userData.skipMode = true;
+  connectionLine.userData.ends = [nodes[0], nodes[1]];
+  scene.add(connectionLine);
+  updateConnectionLine();
+}
+
+function updateConnectionLine() {
+  if (!connectionLine || !connectionLine.userData.ends) return;
+  const [a, b] = connectionLine.userData.ends;
+  const pa = new THREE.Vector3();
+  const pb = new THREE.Vector3();
+  a.getWorldPosition(pa);
+  b.getWorldPosition(pb);
+  const position = connectionLine.geometry.getAttribute("position");
+  position.setXYZ(0, pa.x, pa.y, pa.z);
+  position.setXYZ(1, pb.x, pb.y, pb.z);
+  position.needsUpdate = true;
+}
+
+function compareViewportSize(check) {
+  if (!modelRoot || !check || !check.bbox || !check.bbox.size) return;
+  modelRoot.updateWorldMatrix(true, true);
+  const box = new THREE.Box3().setFromObject(modelRoot);
+  const scale = check.unit === "mm" ? 1000 : check.unit === "cm" ? 100 : 1;
+  const view = [
+    (box.max.x - box.min.x) * scale,
+    (box.max.z - box.min.z) * scale,
+    (box.max.y - box.min.y) * scale,
+  ];
+  const size = check.bbox.size;
+  const delta = view.map((value, index) => Math.abs(value - Number(size[index])));
+  const tol = Math.max(...view, ...size.map(Number), 1) * 0.01;
+  check.viewport_size = view;
+  check.viewport_delta = delta;
+  if (delta.some((value) => value > tol)) {
+    check.size_compare = {
+      compared: true,
+      match: false,
+      note: `视口尺寸 ${view.map((value) => value.toFixed(3)).join(" × ")}，导出读回 ${size.map((value) => Number(value).toFixed(3)).join(" × ")}`,
+    };
+  }
+}
+
+function setViewportFill(fill) {
+  appEl.classList.toggle("viewport-fill", fill);
+  resize();
+  if (modelRoot) fitCamera(modelRoot);
+}
+
 renderer.setAnimationLoop(() => {
   const dt = clock.getDelta();
   if (mixer && animPlaying) mixer.update(dt);
   if (activeAction && animPlaying && !animScrubbing) syncAnimUi();
   controls.update();
+  updateConnectionLine();
   renderer.render(scene, camera);
 });

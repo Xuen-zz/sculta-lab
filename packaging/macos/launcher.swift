@@ -48,8 +48,14 @@ final class LabApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     private func bootstrapAndShow() throws {
         let bundleLab = try bundleLabRoot()
         let work = try prepareWorkingCopy(from: bundleLab)
-        let addr = ProcessInfo.processInfo.environment["SCULTA_VIEWER_ADDR"] ?? "127.0.0.1:8765"
-        let (host, port) = parseAddr(addr)
+        let preferred = ProcessInfo.processInfo.environment["SCULTA_VIEWER_ADDR"] ?? "127.0.0.1:8765"
+        let (host, preferredPort) = parseAddr(preferred)
+        let expectedCommit = packageCommit(work: work)
+        var port = preferredPort
+        if portOpen(host: host, port: port) && !viewerMatches(host: host, port: port, work: work, commit: expectedCommit) {
+            port = freePort(host: host, startingAt: preferredPort + 1)
+        }
+        let addr = "\(host):\(port)"
         pageURL = URL(string: "http://\(addr)/") ?? pageURL
 
         var env = ProcessInfo.processInfo.environment
@@ -59,6 +65,8 @@ final class LabApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         env["SCULTA_WASM"] = work + "/vendor/sculta/target/wasm32-unknown-unknown/wasm-release/sculta_wasm.wasm"
         env["SCULTA_VIEWER_WEB"] = work + "/viewer/web"
         env["SCULTA_VIEWER_ADDR"] = addr
+        env["SCULTA_APP_VERSION"] = "0.3.0"
+        env["SCULTA_BUILD_COMMIT"] = expectedCommit
         env["PATH"] = work + "/bin:" + (env["PATH"] ?? "/usr/bin:/bin")
         FileManager.default.changeCurrentDirectoryPath(work)
 
@@ -169,7 +177,7 @@ final class LabApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             backing: .buffered,
             defer: false
         )
-        window.title = "Sculta Lab"
+        window.title = "Sculta Lab 0.3.0"
         window.minSize = NSSize(width: 960, height: 640)
         window.center()
         window.contentView = view
@@ -220,6 +228,40 @@ final class LabApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             return (host.isEmpty ? "127.0.0.1" : host, port)
         }
         return ("127.0.0.1", 8765)
+    }
+
+    private func packageCommit(work: String) -> String {
+        guard let text = try? String(contentsOfFile: work + "/PACKAGE_ID", encoding: .utf8) else {
+            return "unknown"
+        }
+        for line in text.split(separator: "\n") {
+            if line.hasPrefix("viewer=") {
+                return String(line.dropFirst("viewer=".count))
+            }
+        }
+        return "unknown"
+    }
+
+    private func viewerMatches(host: String, port: Int, work: String, commit: String) -> Bool {
+        guard let url = URL(string: "http://\(host):\(port)/version.json"),
+              let data = try? Data(contentsOf: url),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else {
+            return false
+        }
+        let version = json["version"] as? String ?? ""
+        let remoteCommit = json["commit"] as? String ?? ""
+        let root = json["root"] as? String ?? json["cwd"] as? String ?? ""
+        return version == "0.3.0" && remoteCommit == commit && root == work
+    }
+
+    private func freePort(host: String, startingAt: Int) -> Int {
+        for port in startingAt..<(startingAt + 40) {
+            if !portOpen(host: host, port: port) {
+                return port
+            }
+        }
+        return startingAt
     }
 
     private func portOpen(host: String, port: Int) -> Bool {
