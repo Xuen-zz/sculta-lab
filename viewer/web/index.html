@@ -32,6 +32,11 @@
         font-size: 18px;
         font-weight: 600;
       }
+      #model-title {
+        margin: 4px 0 0;
+        font-size: 14px;
+        font-weight: 600;
+      }
       header p {
         margin: 4px 0 0;
         color: #4b5563;
@@ -137,6 +142,21 @@
         box-sizing: border-box;
         font: 12px/1.4 ui-monospace, monospace;
       }
+      #anim-panel label.timeline {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 6px;
+        align-items: center;
+        font-size: 12px;
+      }
+      #anim-clip,
+      #glb-file {
+        width: 100%;
+        margin-bottom: 8px;
+      }
+      #anim-time {
+        width: 100%;
+      }
     </style>
     <script type="importmap">
       {
@@ -150,6 +170,7 @@
     <div id="app">
       <header>
         <h1>Sculta 模型查看器</h1>
+        <p id="model-title">尚未载入模型</p>
         <p>网页查看器 · 浏览器运行 Sculta WASM · 左键拖拽环绕 · 滚轮缩放 · 右键平移 · 单击拾取面 · 滑条改参数后 50ms 重算</p>
       </header>
       <div id="workspace">
@@ -161,6 +182,20 @@
             <button id="load-assembly" type="button">装配检查</button>
             <button id="load-floating" type="button">漂浮检查</button>
             <button id="recompute" type="button">重新计算</button>
+            <button id="load-lid" type="button">铰链盒动画</button>
+          </div>
+          <input id="glb-file" type="file" accept=".glb,model/gltf-binary" />
+          <h2>动画</h2>
+          <div id="anim-panel">
+            <select id="anim-clip"></select>
+            <div class="row">
+              <button id="anim-play" type="button">播放</button>
+            </div>
+            <label class="timeline">
+              <input id="anim-time" type="range" min="0" max="1" step="0.001" value="0" />
+              <span id="anim-time-label">0.00 / 0.00 s</span>
+            </label>
+            <p id="anim-note">当前模型没有动画剪辑</p>
           </div>
           <h2>视图</h2>
           <div class="row">

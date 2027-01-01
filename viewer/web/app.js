@@ -19,7 +19,22 @@ const roundNote = document.getElementById("round-note");
 const roundViews = document.getElementById("round-views");
 const compareViews = document.getElementById("compare-views");
 const compareRounds = document.getElementById("compare-rounds");
+const modelTitleEl = document.getElementById("model-title");
+const animClipEl = document.getElementById("anim-clip");
+const animPlayEl = document.getElementById("anim-play");
+const animTimeEl = document.getElementById("anim-time");
+const animTimeLabelEl = document.getElementById("anim-time-label");
+const animNoteEl = document.getElementById("anim-note");
+const glbFileEl = document.getElementById("glb-file");
 let timelineRounds = [];
+let currentModelKey = "";
+let viewingExternalGlb = false;
+let mixer = null;
+let animClips = [];
+let activeAction = null;
+let animPlaying = false;
+let animScrubbing = false;
+const clock = new THREE.Clock();
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xd5dbe3);
@@ -114,8 +129,111 @@ function clearHighlight() {
   }
 }
 
+function fileNameFromPath(path) {
+  if (!path) return "";
+  const parts = String(path).split("/").filter(Boolean);
+  if (parts.length >= 2) return `${parts[parts.length - 2]}/${parts[parts.length - 1]}`;
+  return parts[0] || path;
+}
+
+function modelKeyFromStatus(status) {
+  return status.script_path || status.name || "";
+}
+
+function setModelTitle(name) {
+  const label = name || "尚未载入模型";
+  modelTitleEl.textContent = label;
+  document.title = `${label} · Sculta 模型查看器`;
+}
+
+function countExportedGlbTriangles(root) {
+  let total = 0;
+  if (!root) return 0;
+  root.traverse((obj) => {
+    if (!obj.isMesh || !obj.geometry) return;
+    const index = obj.geometry.getIndex();
+    const position = obj.geometry.getAttribute("position");
+    if (index) total += index.count / 3;
+    else if (position) total += position.count / 3;
+  });
+  return total;
+}
+
+function stopAnimation() {
+  if (mixer) {
+    mixer.stopAllAction();
+    mixer = null;
+  }
+  animClips = [];
+  activeAction = null;
+  animPlaying = false;
+  animScrubbing = false;
+  animPlayEl.textContent = "播放";
+  animClipEl.innerHTML = "";
+  animTimeEl.min = "0";
+  animTimeEl.max = "1";
+  animTimeEl.value = "0";
+  animTimeLabelEl.textContent = "0.00 / 0.00 s";
+  animNoteEl.textContent = "当前模型没有动画剪辑";
+}
+
+function clipDuration() {
+  return activeAction ? activeAction.getClip().duration : 0;
+}
+
+function syncAnimUi() {
+  const duration = clipDuration();
+  const time = activeAction ? activeAction.time : 0;
+  if (!animScrubbing) animTimeEl.value = String(duration ? time / duration : 0);
+  animTimeLabelEl.textContent = `${time.toFixed(2)} / ${duration.toFixed(2)} s`;
+}
+
+function playClip(index) {
+  if (!mixer || !animClips[index]) return;
+  mixer.stopAllAction();
+  activeAction = mixer.clipAction(animClips[index]);
+  activeAction.reset();
+  activeAction.setLoop(THREE.LoopRepeat, Infinity);
+  activeAction.clampWhenFinished = false;
+  activeAction.play();
+  animPlaying = true;
+  animPlayEl.textContent = "暂停";
+  animTimeEl.max = "1";
+  animNoteEl.textContent = `正在播放 ${animClips[index].name || `剪辑 ${index + 1}`}`;
+  syncAnimUi();
+}
+
+function setupAnimations(clips) {
+  stopAnimation();
+  animClips = clips || [];
+  if (!modelRoot || !animClips.length) {
+    animClipEl.disabled = true;
+    animPlayEl.disabled = true;
+    animTimeEl.disabled = true;
+    return;
+  }
+  mixer = new THREE.AnimationMixer(modelRoot);
+  animClipEl.disabled = false;
+  animPlayEl.disabled = false;
+  animTimeEl.disabled = false;
+  animClips.forEach((clip, index) => {
+    const option = document.createElement("option");
+    option.value = String(index);
+    option.textContent = clip.name || `剪辑 ${index + 1}`;
+    animClipEl.append(option);
+  });
+  animClipEl.value = "0";
+  playClip(0);
+  activeAction.paused = true;
+  animPlaying = false;
+  animPlayEl.textContent = "播放";
+  animNoteEl.textContent = `${animClips.length} 个动画剪辑`;
+  syncAnimUi();
+}
+
 function clearModel() {
   clearHighlight();
+  stopAnimation();
   if (!modelRoot) return;
   scene.remove(modelRoot);
   modelRoot.traverse((obj) => {
@@ -216,7 +334,9 @@ async function recompute(body) {
     setStatus(status.error || "计算失败", true);
     return;
   }
-  await showStatus(status, false);
+  await showStatus(status, modelKeyFromStatus(status) !== currentModelKey);
+  currentModelKey = modelKeyFromStatus(status);
+  viewingExternalGlb = false;
   pageRevision = status.revision || pageRevision;
 }
 
@@ -233,7 +353,10 @@ async function showStatus(status, fit) {
   modelRoot = gltf.scene;
   scene.add(modelRoot);
   applyMode(renderMode);
+  setupAnimations(gltf.animations || []);
   if (fit) fitCamera(modelRoot);
+  const fileName = fileNameFromPath(status.script_path) || status.name || "未命名模型";
+  setModelTitle(fileName);
   currentSelector = "";
   selectorEl.textContent = "尚未选择";
   pickMetaEl.textContent = "";
@@ -247,10 +370,36 @@ async function showStatus(status, fit) {
       .join("<br>");
   }
   const warningText = warnings.length ? ` · 警告 ${warnings.length}` : "";
+  const engineTris = Number(status.triangles) || 0;
+  const glbTris = countExportedGlbTriangles(modelRoot);
   setStatus(
-    `${status.name} · 引擎 ${Number(status.engine_ms).toFixed(2)} ms · 三角面 ${status.triangles} · 顶点 ${status.vertices}${warningText} · ${wasmNote}`,
+    `${fileName} · 引擎 ${Number(status.engine_ms).toFixed(2)} ms · 引擎三角面 ${engineTris} · 导出 GLB 三角面 ${glbTris} · 顶点 ${status.vertices}${warningText} · ${wasmNote}`,
     warnings.length > 0,
   );
+}
+
+async function showExternalGlb(name, buffer) {
+  const loader = new GLTFLoader();
+  const gltf = await loader.parseAsync(buffer, "");
+  viewingExternalGlb = true;
+  currentModelKey = `glb:${name}`;
+  scriptEl.value = "";
+  renderParams([]);
+  faceIndex = new Map();
+  clearModel();
+  modelRoot = gltf.scene;
+  scene.add(modelRoot);
+  applyMode(renderMode);
+  setupAnimations(gltf.animations || []);
+  fitCamera(modelRoot);
+  setModelTitle(name);
+  currentSelector = "";
+  selectorEl.textContent = "尚未选择";
+  pickMetaEl.textContent = "";
+  warningsEl.textContent = "外部 GLB 未做连通性检查";
+  wasmNote = "已载入外部 GLB";
+  const glbTris = countExportedGlbTriangles(modelRoot);
+  setStatus(`${name} · 引擎三角面 — · 导出 GLB 三角面 ${glbTris} · ${wasmNote}`, false);
 }
 
 async function loadViewportModel() {
@@ -478,6 +627,45 @@ document.getElementById("load-camera").addEventListener("click", () => recompute
 document.getElementById("load-bicycle").addEventListener("click", () => recompute({ model: "bicycle" }));
 document.getElementById("load-assembly").addEventListener("click", () => recompute({ model: "assembly" }));
 document.getElementById("load-floating").addEventListener("click", () => recompute({ model: "floating" }));
+document.getElementById("load-lid").addEventListener("click", async () => {
+  setStatus("正在载入铰链盒动画…", false);
+  const response = await fetch("/samples/lid-open.glb");
+  if (!response.ok) {
+    setStatus("无法载入动画示例 GLB", true);
+    return;
+  }
+  await showExternalGlb("lid-open.glb", await response.arrayBuffer());
+});
+glbFileEl.addEventListener("change", async () => {
+  const file = glbFileEl.files && glbFileEl.files[0];
+  if (!file) return;
+  setStatus(`正在载入 ${file.name}…`, false);
+  await showExternalGlb(file.name, await file.arrayBuffer());
+});
+animClipEl.addEventListener("change", () => playClip(Number(animClipEl.value)));
+animPlayEl.addEventListener("click", () => {
+  if (!activeAction) return;
+  animPlaying = !animPlaying;
+  activeAction.paused = !animPlaying;
+  if (animPlaying && activeAction.time >= clipDuration()) activeAction.time = 0;
+  animPlayEl.textContent = animPlaying ? "暂停" : "播放";
+});
+animTimeEl.addEventListener("pointerdown", () => {
+  animScrubbing = true;
+});
+animTimeEl.addEventListener("input", () => {
+  if (!activeAction) return;
+  const duration = clipDuration();
+  activeAction.paused = true;
+  animPlaying = false;
+  animPlayEl.textContent = "播放";
+  activeAction.time = Number(animTimeEl.value) * duration;
+  mixer.update(0);
+  syncAnimUi();
+});
+animTimeEl.addEventListener("pointerup", () => {
+  animScrubbing = false;
+});
 document.getElementById("recompute").addEventListener("click", () => recompute({ script: scriptEl.value }));
 document.getElementById("fit").addEventListener("click", () => {
   if (modelRoot) fitCamera(modelRoot);
@@ -517,6 +705,8 @@ fetch("/status.json")
       return;
     }
     pageRevision = status.revision || 0;
+    currentModelKey = modelKeyFromStatus(status);
+    viewingExternalGlb = false;
     return showStatus(status, true).then(() => refreshTimeline(false));
   })
   .catch((err) => setStatus(String(err), true));
@@ -525,10 +715,15 @@ setInterval(async () => {
   if (viewerBusy) return;
   try {
     const status = await fetch("/status.json").then((res) => res.json());
+    if (viewingExternalGlb) return;
     if (!status.ok || status.revision == null || status.revision === pageRevision) return;
     viewerBusy = true;
     pageRevision = status.revision;
-    await showStatus(status, false);
+    const nextKey = modelKeyFromStatus(status);
+    const modelChanged = nextKey !== currentModelKey;
+    viewingExternalGlb = false;
+    await showStatus(status, modelChanged);
+    currentModelKey = nextKey;
   } catch (err) {
     setStatus(String(err), true);
   } finally {
@@ -537,6 +732,9 @@ setInterval(async () => {
 }, 1000);
 
 renderer.setAnimationLoop(() => {
+  const dt = clock.getDelta();
+  if (mixer && animPlaying) mixer.update(dt);
+  if (activeAction && animPlaying && !animScrubbing) syncAnimUi();
   controls.update();
   renderer.render(scene, camera);
 });

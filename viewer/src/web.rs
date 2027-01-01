@@ -379,7 +379,7 @@ fn handle_client(
                 false,
             )
         }
-        ("GET" | "HEAD", other) if other.starts_with("/vendor/") => {
+        ("GET" | "HEAD", other) if other.starts_with("/vendor/") || other.starts_with("/samples/") => {
             let rel = other.trim_start_matches('/');
             serve_file(&mut stream, web_root().join(rel), head_only)
         }
