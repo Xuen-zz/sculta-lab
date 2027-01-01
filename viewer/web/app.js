@@ -9,6 +9,7 @@ const paramsEl = document.getElementById("params");
 const scriptEl = document.getElementById("script");
 const selectorEl = document.getElementById("selector");
 const pickMetaEl = document.getElementById("pick-meta");
+const warningsEl = document.getElementById("warnings");
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xd5dbe3);
@@ -224,9 +225,18 @@ async function showStatus(status, fit) {
   currentSelector = "";
   selectorEl.textContent = "尚未选择";
   pickMetaEl.textContent = "";
+  const warnings = status.warnings || [];
+  if (!warnings.length) {
+    warningsEl.textContent = "没有未声明的漂浮壳体";
+  } else {
+    warningsEl.innerHTML = warnings
+      .map((item) => `${item.message} @ (${Number(item.x).toFixed(2)}, ${Number(item.y).toFixed(2)}, ${Number(item.z).toFixed(2)})`)
+      .join("<br>");
+  }
+  const warningText = warnings.length ? ` · 警告 ${warnings.length}` : "";
   setStatus(
-    `${status.name} · 引擎 ${Number(status.engine_ms).toFixed(2)} ms · 三角面 ${status.triangles} · 顶点 ${status.vertices}`,
-    false,
+    `${status.name} · 引擎 ${Number(status.engine_ms).toFixed(2)} ms · 三角面 ${status.triangles} · 顶点 ${status.vertices}${warningText}`,
+    warnings.length > 0,
   );
 }
 
@@ -307,6 +317,8 @@ renderer.domElement.addEventListener("pointerup", (event) => {
 
 document.getElementById("load-camera").addEventListener("click", () => recompute({ model: "camera" }));
 document.getElementById("load-bicycle").addEventListener("click", () => recompute({ model: "bicycle" }));
+document.getElementById("load-assembly").addEventListener("click", () => recompute({ model: "assembly" }));
+document.getElementById("load-floating").addEventListener("click", () => recompute({ model: "floating" }));
 document.getElementById("recompute").addEventListener("click", () => recompute({ script: scriptEl.value }));
 document.getElementById("fit").addEventListener("click", () => {
   if (modelRoot) fitCamera(modelRoot);

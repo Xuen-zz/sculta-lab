@@ -32,4 +32,4 @@ cargo run -p sculta-viewer --release
 cargo run -p sculta-viewer --release -- --web
 ```
 
-然后打开 http://127.0.0.1:8765/ 。页面显示复古相机，可环绕、缩放和平移。Phase 2 会显示顶部数值参数滑条，单击面后给出可复制的语义选择器。
+然后打开 http://127.0.0.1:8765/ 。页面显示复古相机，可环绕、缩放和平移。Phase 2 会显示顶部数值参数滑条，单击面后给出可复制的语义选择器。Phase 3 由 Rust 桥接处理装配辅助，并报告未声明的漂浮壳体。

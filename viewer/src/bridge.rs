@@ -14,6 +14,8 @@ pub struct EvalOk {
     pub vertices: u64,
     pub inspect_text: String,
     pub parts: Value,
+    pub warnings: Value,
+    pub unit: String,
 }
 
 #[derive(Clone, Debug)]
@@ -55,6 +57,86 @@ pub fn load_script(relative: &str) -> Result<String, String> {
 }
 
 pub fn evaluate(script: &str) -> Result<EvalOk, EvalErr> {
+    if let Some(message) = crate::assembly::helper_error(script) {
+        return Err(EvalErr {
+            engine_ms: 0.0,
+            message,
+        });
+    }
+    let prepared = if crate::assembly::has_helpers(script) {
+        let probe = crate::connectivity::strip_float_intents(&crate::assembly::strip_helpers(script));
+        let parts = eval_parts(&probe)?;
+        crate::assembly::rewrite_helpers(script, &parts).map_err(|message| EvalErr {
+            engine_ms: 0.0,
+            message,
+        })?
+    } else {
+        script.to_string()
+    };
+    let prepared = crate::connectivity::strip_float_intents(&prepared);
+    let mut ok = evaluate_prepared(&prepared)?;
+    let warnings = crate::connectivity::floating_warnings(script, &ok.parts, &ok.glb, &ok.unit);
+    if !warnings.is_empty() {
+        ok.inspect_text.push_str("\n连通性警告：");
+        for warning in &warnings {
+            if let Some(message) = warning.get("message").and_then(Value::as_str) {
+                let x = warning.get("x").and_then(Value::as_f64).unwrap_or(0.0);
+                let y = warning.get("y").and_then(Value::as_f64).unwrap_or(0.0);
+                let z = warning.get("z").and_then(Value::as_f64).unwrap_or(0.0);
+                ok.inspect_text
+                    .push_str(&format!("\n{message} @ ({x:.2}, {y:.2}, {z:.2})"));
+            }
+        }
+    }
+    ok.warnings = Value::Array(warnings);
+    Ok(ok)
+}
+
+fn eval_parts(script: &str) -> Result<Value, EvalErr> {
+    let sculta = find_sculta().map_err(|message| EvalErr {
+        engine_ms: 0.0,
+        message,
+    })?;
+    let eval = run_sculta(
+        &sculta,
+        &["eval", "--strict", "--scene", "--json", "-"],
+        Some(script),
+    )
+    .map_err(|message| EvalErr {
+        engine_ms: 0.0,
+        message,
+    })?;
+    let eval_json = parse_json(&eval.stdout);
+    let engine_ms = eval_json
+        .as_ref()
+        .and_then(|value| value.get("elapsed_ms"))
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
+    if eval.status != 0 {
+        let text = eval_json
+            .as_ref()
+            .and_then(|value| value.get("text"))
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .unwrap_or_else(|| join_output(&eval.stdout, &eval.stderr));
+        return Err(EvalErr {
+            engine_ms,
+            message: text,
+        });
+    }
+    Ok(eval_json
+        .and_then(|value| value.get("parts").cloned())
+        .unwrap_or(Value::Null))
+}
+
+fn unit_from_text(text: &str) -> String {
+    text.split_whitespace()
+        .find_map(|token| token.strip_prefix("unit="))
+        .unwrap_or("mm")
+        .to_string()
+}
+
+fn evaluate_prepared(script: &str) -> Result<EvalOk, EvalErr> {
     let sculta = find_sculta().map_err(|message| EvalErr {
         engine_ms: 0.0,
         message,
@@ -155,6 +237,7 @@ pub fn evaluate(script: &str) -> Result<EvalOk, EvalErr> {
         .and_then(|value| value.get("parts"))
         .cloned()
         .unwrap_or(Value::Null);
+    let unit = unit_from_text(&eval_text);
 
     Ok(EvalOk {
         glb,
@@ -163,6 +246,8 @@ pub fn evaluate(script: &str) -> Result<EvalOk, EvalErr> {
         vertices,
         inspect_text,
         parts,
+        warnings: Value::Array(Vec::new()),
+        unit,
     })
 }
 

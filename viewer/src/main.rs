@@ -1,4 +1,6 @@
+mod assembly;
 mod bridge;
+mod connectivity;
 mod faces;
 mod params;
 mod web;

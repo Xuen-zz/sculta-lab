@@ -12,6 +12,8 @@ use std::thread;
 const DEFAULT_ADDR: &str = "127.0.0.1:8765";
 const CAMERA_SCRIPT: &str = "models/vintage-camera/model.sculta";
 const BICYCLE_SCRIPT: &str = "models/vintage-bicycle/model.sculta";
+const ASSEMBLY_SCRIPT: &str = "models/assembly-check/model.sculta";
+const FLOATING_SCRIPT: &str = "models/floating-check/model.sculta";
 const MAX_BODY: usize = 1_000_000;
 
 struct WebState {
@@ -89,6 +91,8 @@ fn evaluate_script_with_baseline(
             vertices,
             inspect_text,
             parts,
+            warnings,
+            unit: _,
         }) => {
             let faces = face_map(&glb, &parts).unwrap_or_else(|err| {
                 json!({ "count": 0, "faces": [], "error": err })
@@ -109,6 +113,7 @@ fn evaluate_script_with_baseline(
                     "inspect_text": inspect_text,
                     "params": params_json(&params),
                     "face_count": faces.get("count").cloned().unwrap_or(json!(0)),
+                    "warnings": warnings,
                 }),
                 faces,
                 param_baseline,
@@ -246,6 +251,8 @@ fn recompute_from_body(state: &Mutex<WebState>, body: &[u8]) -> Value {
         match model {
             "camera" => load_named("复古相机", CAMERA_SCRIPT),
             "bicycle" => load_named("复古自行车", BICYCLE_SCRIPT),
+            "assembly" => load_named("装配检查", ASSEMBLY_SCRIPT),
+            "floating" => load_named("漂浮检查", FLOATING_SCRIPT),
             other => {
                 return json!({ "ok": false, "error": format!("未知模型 {other}") });
             }

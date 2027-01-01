@@ -33,4 +33,6 @@ Phase 2：左侧滑条对应脚本顶部的数值变量。拖动后 50ms 防抖�
 - 渲染模式：PBR 实体、线框、法线
 - 底部状态栏显示引擎耗时、三角面数、顶点数和原始 inspect 文本
 
-当前路线图进行到 Phase 2，见仓库根目录 [`ROADMAP.md`](../ROADMAP.md)。
+Phase 3：脚本可写 `stack_on(lid, base)`、`align_face(pin, base, bottom, top)`、`align_axis(pin, lid, axis=z)`。桥接会先改写再调用 Sculta。计算后按网格包围盒检查未声明的漂浮壳体。可用页面上的“装配检查”和“漂浮检查”载入 `models/assembly-check/model.sculta` 与 `models/floating-check/model.sculta`。有意悬空的零件在该行写 `# floating`。钉住的引擎不接受 `intent("floating")`，桥接会在计算前去掉这一写法，并把它当作已声明。
+
+当前路线图进行到 Phase 3，见仓库根目录 [`ROADMAP.md`](../ROADMAP.md)。

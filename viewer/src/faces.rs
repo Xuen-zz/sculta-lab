@@ -1,6 +1,114 @@
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
+pub struct MeshBound {
+    pub name: String,
+    pub min: [f64; 3],
+    pub max: [f64; 3],
+}
+
+pub fn mesh_bounds(glb: &[u8], unit: &str) -> Result<Vec<MeshBound>, String> {
+    let (gltf, blob) = split_glb(glb)?;
+    let nodes = gltf
+        .get("nodes")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "GLB 缺少 nodes".to_string())?;
+    let meshes = gltf
+        .get("meshes")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "GLB 缺少 meshes".to_string())?;
+    let parents = parent_map(nodes);
+    let scale = match unit {
+        "m" => 1.0,
+        "cm" => 100.0,
+        "mm" => 1000.0,
+        _ => 1000.0,
+    };
+    let mut bounds = Vec::new();
+    for (index, node) in nodes.iter().enumerate() {
+        let Some(mesh_index) = node.get("mesh").and_then(Value::as_u64) else {
+            continue;
+        };
+        let mesh = meshes
+            .get(mesh_index as usize)
+            .ok_or_else(|| "GLB mesh 索引无效".to_string())?;
+        let name = node
+            .get("name")
+            .and_then(Value::as_str)
+            .or_else(|| mesh.get("name").and_then(Value::as_str))
+            .unwrap_or("part")
+            .to_string();
+        let mut min = [f64::INFINITY; 3];
+        let mut max = [f64::NEG_INFINITY; 3];
+        let primitives = mesh
+            .get("primitives")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        for primitive in primitives {
+            for point in read_positions(&gltf, blob, &primitive)? {
+                let yup = world_point(nodes, &parents, index, point);
+                let zup = [yup[0] as f64, -yup[2] as f64, yup[1] as f64];
+                for axis in 0..3 {
+                    let value = zup[axis] * scale;
+                    min[axis] = min[axis].min(value);
+                    max[axis] = max[axis].max(value);
+                }
+            }
+        }
+        if min[0].is_finite() {
+            bounds.push(MeshBound { name, min, max });
+        }
+    }
+    Ok(bounds)
+}
+
+fn world_point(
+    nodes: &[Value],
+    parents: &HashMap<usize, usize>,
+    mut index: usize,
+    mut point: [f32; 3],
+) -> [f32; 3] {
+    loop {
+        point = apply_node_transform(&nodes[index], point);
+        match parents.get(&index).copied() {
+            Some(parent) => index = parent,
+            None => break,
+        }
+    }
+    point
+}
+
+fn apply_node_transform(node: &Value, point: [f32; 3]) -> [f32; 3] {
+    if let Some(matrix) = node.get("matrix").and_then(Value::as_array) {
+        if matrix.len() == 16 {
+            let m = |i: usize| matrix[i].as_f64().unwrap_or(0.0) as f32;
+            return [
+                m(0) * point[0] + m(4) * point[1] + m(8) * point[2] + m(12),
+                m(1) * point[0] + m(5) * point[1] + m(9) * point[2] + m(13),
+                m(2) * point[0] + m(6) * point[1] + m(10) * point[2] + m(14),
+            ];
+        }
+    }
+    let mut local = point;
+    if let Some(scale) = node.get("scale").and_then(Value::as_array) {
+        if scale.len() == 3 {
+            local[0] *= scale[0].as_f64().unwrap_or(1.0) as f32;
+            local[1] *= scale[1].as_f64().unwrap_or(1.0) as f32;
+            local[2] *= scale[2].as_f64().unwrap_or(1.0) as f32;
+        }
+    }
+    local = rotate(node_rotation(node), local);
+    if let Some(translation) = node.get("translation").and_then(Value::as_array) {
+        if translation.len() == 3 {
+            local[0] += translation[0].as_f64().unwrap_or(0.0) as f32;
+            local[1] += translation[1].as_f64().unwrap_or(0.0) as f32;
+            local[2] += translation[2].as_f64().unwrap_or(0.0) as f32;
+        }
+    }
+    local
+}
+
 pub fn face_map(glb: &[u8], parts: &Value) -> Result<Value, String> {
     let (gltf, blob) = split_glb(glb)?;
     let nodes = gltf

@@ -1,0 +1,17 @@
+# Phase 3 assembly helpers. The Rust bridge rewrites these before calling Sculta.
+units("mm")
+
+base = box(40, 30, 10, z0=0)
+  | mat("base", color=(0.45, 0.48, 0.52), metallic=0.2, roughness=0.45)
+
+lid = box(24, 18, 4)
+  | move(30, 12, 28)
+  | mat("lid", color=(0.72, 0.55, 0.28), metallic=0.3, roughness=0.4)
+
+pin = cyl(3, 16)
+  | move(-18, 14, 22)
+  | mat("pin", color=(0.7, 0.72, 0.75), metallic=0.8, roughness=0.3)
+
+stack_on(lid, base)
+align_face(pin, base, bottom, top)
+align_axis(pin, lid, axis=z)
