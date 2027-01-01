@@ -24,11 +24,49 @@ pub struct EvalErr {
     pub message: String,
 }
 
-pub fn repo_root() -> PathBuf {
+fn looks_like_lab_root(path: &Path) -> bool {
+    path.join("vendor/SCULTA_PIN.md").is_file()
+        || (path.join("viewer/web/index.html").is_file()
+            && path.join("models/vintage-camera/model.sculta").is_file())
+}
+
+fn compile_time_repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("viewer crate lives in the repo")
         .to_path_buf()
+}
+
+pub fn repo_root() -> PathBuf {
+    if let Ok(root) = env::var("SCULTA_LAB_ROOT") {
+        let path = PathBuf::from(root);
+        if looks_like_lab_root(&path) {
+            return path;
+        }
+    }
+
+    let mut starts = Vec::new();
+    if let Ok(cwd) = env::current_dir() {
+        starts.push(cwd);
+    }
+    if let Ok(exe) = env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            starts.push(dir.to_path_buf());
+        }
+    }
+    for start in starts {
+        let mut cur = start;
+        loop {
+            if looks_like_lab_root(&cur) {
+                return cur;
+            }
+            if !cur.pop() {
+                break;
+            }
+        }
+    }
+
+    compile_time_repo_root()
 }
 
 pub fn find_sculta() -> Result<PathBuf, String> {
@@ -40,15 +78,29 @@ pub fn find_sculta() -> Result<PathBuf, String> {
         return Err(format!("SCULTA 指向的文件不存在：{}", path.display()));
     }
 
-    let candidate = repo_root().join("vendor/sculta/target/release/sculta");
-    if candidate.is_file() {
-        Ok(candidate)
-    } else {
-        Err(format!(
-            "找不到 Sculta 可执行文件：{}。请先按 AGENTS.md 编译。",
-            candidate.display()
-        ))
+    let root = repo_root();
+    let candidates = [
+        root.join("vendor/sculta/target/release/sculta"),
+        root.join("bin/sculta"),
+        root.join("sculta"),
+    ];
+    for candidate in &candidates {
+        if candidate.is_file() {
+            return Ok(candidate.clone());
+        }
     }
+    if let Ok(exe) = env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let sibling = dir.join("sculta");
+            if sibling.is_file() {
+                return Ok(sibling);
+            }
+        }
+    }
+    Err(format!(
+        "找不到 Sculta 可执行文件：{}。请先按 AGENTS.md 编译。",
+        candidates[0].display()
+    ))
 }
 
 pub fn load_script(relative: &str) -> Result<String, String> {

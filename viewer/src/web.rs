@@ -849,11 +849,32 @@ fn read_request(stream: &mut TcpStream) -> std::io::Result<HttpRequest> {
 }
 
 fn web_root() -> PathBuf {
+    if let Ok(path) = std::env::var("SCULTA_VIEWER_WEB") {
+        return PathBuf::from(path);
+    }
+    let packaged = repo_root().join("viewer/web");
+    if packaged.join("index.html").is_file() {
+        return packaged;
+    }
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("web")
 }
 
 fn wasm_path() -> PathBuf {
-    repo_root().join("vendor/sculta/target/wasm32-unknown-unknown/wasm-release/sculta_wasm.wasm")
+    if let Ok(path) = std::env::var("SCULTA_WASM") {
+        return PathBuf::from(path);
+    }
+    let root = repo_root();
+    let packaged = [
+        root.join("vendor/sculta/target/wasm32-unknown-unknown/wasm-release/sculta_wasm.wasm"),
+        root.join("sculta.wasm"),
+        root.join("sculta_wasm.wasm"),
+    ];
+    for candidate in packaged {
+        if candidate.is_file() {
+            return candidate;
+        }
+    }
+    root.join("vendor/sculta/target/wasm32-unknown-unknown/wasm-release/sculta_wasm.wasm")
 }
 
 fn serve_wasm(stream: &mut TcpStream, head_only: bool) -> std::io::Result<()> {
@@ -861,7 +882,17 @@ fn serve_wasm(stream: &mut TcpStream, head_only: bool) -> std::io::Result<()> {
 }
 
 fn serve_engine_loader(stream: &mut TcpStream, head_only: bool) -> std::io::Result<()> {
-    let path = repo_root().join("vendor/sculta/lib/edge.mjs");
+    let root = repo_root();
+    let candidates = [
+        root.join("vendor/sculta/lib/edge.mjs"),
+        root.join("sculta-edge.mjs"),
+        root.join("edge.mjs"),
+    ];
+    let path = candidates
+        .iter()
+        .find(|candidate| candidate.is_file())
+        .cloned()
+        .unwrap_or_else(|| candidates[0].clone());
     serve_known_file(stream, &path, "text/javascript; charset=utf-8", head_only)
 }
 

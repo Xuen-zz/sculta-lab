@@ -33,11 +33,17 @@ pub fn sculta_bin() -> PathBuf {
         return PathBuf::from(bin);
     }
     let root = repo_root();
-    let release = root.join("vendor/sculta/target/release/sculta");
-    if release.is_file() {
-        return release;
+    let candidates = [
+        root.join("vendor/sculta/target/release/sculta"),
+        root.join("bin/sculta"),
+        root.join("vendor/sculta/target/debug/sculta"),
+    ];
+    for candidate in &candidates {
+        if candidate.is_file() {
+            return candidate.clone();
+        }
     }
-    root.join("vendor/sculta/target/debug/sculta")
+    candidates[0].clone()
 }
 
 pub fn sanitize_asset_name(name: &str) -> Result<String, String> {

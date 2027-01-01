@@ -27,7 +27,7 @@
 ```bash
 git submodule update --init --recursive
 (cd vendor/sculta && cargo build --release --locked)
-cargo build --release
+cargo build --release --workspace
 ```
 
 一次构建会执行脚本、做几何检查、导出 `model.glb`、渲染 `four_view.png`，并写运行记录：

@@ -5,6 +5,7 @@
 /viewer/target/
 /logs/
 /dist/
+
 **/*.rs.bk
 
 # Modeling jobs keep recipes. Generated meshes, previews, and session logs
