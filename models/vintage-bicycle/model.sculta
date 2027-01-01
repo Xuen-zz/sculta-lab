@@ -1,0 +1,124 @@
+# Classic vintage bicycle. Millimetres, Z-up, length along X, front at +X.
+# Spokes are thin cylinders. Wicker is a crossed stake-and-band cage, not a woven fibre.
+# Straight tubes are hollow pipes; curved frame tubes stay solid because a swept hollow is not available.
+units("mm")
+
+enamel = (0.12, 0.18, 0.16)
+chrome = (0.75, 0.77, 0.80)
+rubber = (0.08, 0.08, 0.08)
+leather = (0.38, 0.20, 0.10)
+wicker = (0.72, 0.55, 0.32)
+wicker_dark = (0.55, 0.40, 0.22)
+steel = (0.55, 0.56, 0.58)
+
+rear_x = -500
+front_x = 560
+axle_z = 340
+bb_x = -40
+bb_z = 275
+seat_x = -165
+seat_z = 735
+head_bot_x = 392
+head_bot_z = 615
+head_top_x = 358
+head_top_z = 748
+
+# --- Wheels ---
+def wheel_tire(cx) = torus(316, 24, segs=72, rings=16) | rot(90, 0, 0) | move(cx, 0, axle_z) | mat("tire", color=rubber, metallic=0.0, roughness=0.86) | intent("seated")
+def wheel_rim(cx) = torus(294, 7, segs=72, rings=12) | rot(90, 0, 0) | move(cx, 0, axle_z) | mat("rim", color=chrome, metallic=0.92, roughness=0.22) | intent("seated")
+def wheel_hub(cx) = pipe(16, 6, 78, segs=24, axis=y) | move(cx, 0, axle_z) | mat("hub", color=chrome, metallic=0.9, roughness=0.25) | intent("seated")
+def wheel_flange(cx, yy) = cyl(28, 3, segs=20, axis=y) | move(cx, yy, axle_z) | mat("flange", color=chrome, metallic=0.88, roughness=0.28) | intent("seated")
+
+tire_r = wheel_tire(rear_x) | group("bike/wheels/rear")
+rim_r = wheel_rim(rear_x) | group("bike/wheels/rear")
+hub_r = wheel_hub(rear_x) | group("bike/wheels/rear")
+flange_rl = wheel_flange(rear_x, 22) | group("bike/wheels/rear")
+flange_rr = wheel_flange(rear_x, -22) | group("bike/wheels/rear")
+
+tire_f = wheel_tire(front_x) | group("bike/wheels/front")
+rim_f = wheel_rim(front_x) | group("bike/wheels/front")
+hub_f = wheel_hub(front_x) | group("bike/wheels/front")
+flange_fl = wheel_flange(front_x, 22) | group("bike/wheels/front")
+flange_fr = wheel_flange(front_x, -22) | group("bike/wheels/front")
+
+# Spoke prototype is centered on the origin so instance rotation stays on the hub.
+# Radius 1.55 mm is as thin as the whole-bike preview can still show.
+_spoke = cyl(1.55, 268, segs=6, axis=x) | move(168, 0, 0) | mat("spoke", color=chrome, metallic=0.95, roughness=0.18)
+rear_spokes = inst(_spoke, at=[(rear_x, 0, axle_z) for i in range(32)], rot=[(0, 360 * i / 32, 0) for i in range(32)], name="rspoke", group="bike/wheels/rear")
+front_spokes = inst(_spoke, at=[(front_x, 0, axle_z) for i in range(32)], rot=[(0, 360 * i / 32, 0) for i in range(32)], name="fspoke", group="bike/wheels/front")
+
+# --- Frame ---
+seat_tube = pipe(14.5, 11.2, 470, segs=20) | rot(0, 12, 0) | move(-100, 0, 500) | mat("frame", color=enamel, metallic=0.35, roughness=0.38) | group("bike/frame") | intent("seated")
+top_tube = tube([(seat_x, 0, seat_z - 8), (head_top_x, 0, head_top_z - 6)], r=12.5) | mat("frame", color=enamel, metallic=0.35, roughness=0.38) | group("bike/frame") | intent("seated")
+down_tube = tube([(bb_x + 8, 0, bb_z - 4), (head_bot_x - 6, 0, head_bot_z - 8)], r=15) | mat("frame", color=enamel, metallic=0.35, roughness=0.38) | group("bike/frame") | intent("seated")
+head_tube = pipe(16, 12.5, 145, segs=20) | rot(0, -14, 0) | move(375, 0, 681) | mat("frame", color=enamel, metallic=0.35, roughness=0.38) | group("bike/frame") | intent("seated")
+bb_shell = pipe(18, 12, 68, segs=20, axis=y) | move(bb_x, 0, bb_z) | mat("frame", color=enamel, metallic=0.35, roughness=0.38) | group("bike/frame") | intent("seated")
+
+chain_l = tube([(bb_x, 28, bb_z), (rear_x + 8, 42, axle_z)], r=8) | mat("frame", color=enamel, metallic=0.35, roughness=0.38) | group("bike/frame") | intent("seated")
+chain_r = tube([(bb_x, -28, bb_z), (rear_x + 8, -42, axle_z)], r=8) | mat("frame", color=enamel, metallic=0.35, roughness=0.38) | group("bike/frame") | intent("seated")
+seatstay_l = tube([(seat_x, 10, seat_z - 20), (rear_x + 6, 40, axle_z + 8)], r=7) | mat("frame", color=enamel, metallic=0.35, roughness=0.38) | group("bike/frame") | intent("seated")
+seatstay_r = tube([(seat_x, -10, seat_z - 20), (rear_x + 6, -40, axle_z + 8)], r=7) | mat("frame", color=enamel, metallic=0.35, roughness=0.38) | group("bike/frame") | intent("seated")
+
+dropout_l = box(28, 6, 22) | move(rear_x, 46, axle_z) | mat("dropout", color=chrome, metallic=0.85, roughness=0.3) | group("bike/frame") | intent("seated")
+dropout_r = box(28, 6, 22) | move(rear_x, -46, axle_z) | mat("dropout", color=chrome, metallic=0.85, roughness=0.3) | group("bike/frame") | intent("seated")
+
+# Fork
+fork_crown = box(36, 78, 16) | move(head_bot_x, 0, head_bot_z - 10) | mat("frame", color=enamel, metallic=0.35, roughness=0.38) | group("bike/fork") | intent("seated")
+fork_l = tube([(head_bot_x, 32, head_bot_z - 16), (front_x - 8, 38, axle_z + 40), (front_x, 46, axle_z)], r=7.5) | mat("frame", color=enamel, metallic=0.35, roughness=0.38) | group("bike/fork") | intent("seated")
+fork_r = tube([(head_bot_x, -32, head_bot_z - 16), (front_x - 8, -38, axle_z + 40), (front_x, -46, axle_z)], r=7.5) | mat("frame", color=enamel, metallic=0.35, roughness=0.38) | group("bike/fork") | intent("seated")
+fork_drop_l = box(24, 6, 20) | move(front_x, 50, axle_z) | mat("dropout", color=chrome, metallic=0.85, roughness=0.3) | group("bike/fork") | intent("seated")
+fork_drop_r = box(24, 6, 20) | move(front_x, -50, axle_z) | mat("dropout", color=chrome, metallic=0.85, roughness=0.3) | group("bike/fork") | intent("seated")
+
+# --- Cockpit ---
+stem = tube([(head_top_x, 0, head_top_z), (head_top_x + 8, 0, head_top_z + 36), (head_top_x + 28, 0, head_top_z + 52)], r=11) | mat("chrome_part", color=chrome, metallic=0.9, roughness=0.24) | group("bike/cockpit") | intent("seated")
+bars = tube(bezier([
+  (head_top_x + 20, -210, head_top_z + 28),
+  (head_top_x + 36, -150, head_top_z + 58),
+  (head_top_x + 30, 0, head_top_z + 54),
+  (head_top_x + 36, 150, head_top_z + 58),
+  (head_top_x + 20, 210, head_top_z + 28)
+], segs=28), r=10) | mat("chrome_part", color=chrome, metallic=0.9, roughness=0.24) | group("bike/cockpit") | intent("seated")
+grip_l = cyl(13, 95, segs=16, axis=y) | move(head_top_x + 18, 175, head_top_z + 36) | mat("grip", color=leather, metallic=0.0, roughness=0.62) | group("bike/cockpit") | intent("seated")
+grip_r = cyl(13, 95, segs=16, axis=y) | move(head_top_x + 18, -175, head_top_z + 36) | mat("grip", color=leather, metallic=0.0, roughness=0.62) | group("bike/cockpit") | intent("seated")
+
+# --- Saddle ---
+seat_post = pipe(12.2, 9.4, 168, segs=16) | rot(0, 12, 0) | move(seat_x - 10, 0, seat_z + 78) | mat("chrome_part", color=chrome, metallic=0.88, roughness=0.26) | group("bike/saddle") | intent("seated")
+saddle = loft([
+  (seat_z + 148, [(-78, -18), (-62, -52), (10, -58), (72, -22), (96, -8), (96, 8), (72, 22), (10, 58), (-62, 52), (-78, 18)]),
+  (seat_z + 166, [(-70, -12), (-54, -40), (8, -44), (64, -16), (88, -6), (88, 6), (64, 16), (8, 44), (-54, 40), (-70, 12)]),
+  (seat_z + 176, [(-58, -6), (-44, -24), (4, -26), (52, -8), (74, -3), (74, 3), (52, 8), (4, 26), (-44, 24), (-58, 6)])
+]) | subsurf(levels=1) | move(seat_x - 10, 0, 0) | mat("leather", color=leather, metallic=0.0, roughness=0.58) | group("bike/saddle") | intent("seated")
+saddle_rail_l = tube([(seat_x - 78, 20, seat_z + 142), (seat_x + 62, 10, seat_z + 140)], r=3.2) | mat("chrome_part", color=chrome, metallic=0.88, roughness=0.28) | group("bike/saddle") | intent("seated")
+saddle_rail_r = tube([(seat_x - 78, -20, seat_z + 142), (seat_x + 62, -10, seat_z + 140)], r=3.2) | mat("chrome_part", color=chrome, metallic=0.88, roughness=0.28) | group("bike/saddle") | intent("seated")
+
+# --- Drivetrain ---
+chainring = cyl(78, 4, segs=36, axis=y) | cut(cyl(11, 10, segs=12, axis=y), at=[(42, 0, 0), (13, 0, 40), (-34, 0, 25), (-34, 0, -25), (13, 0, -40)]) | move(bb_x, 42, bb_z) | mat("chainring", color=steel, metallic=0.8, roughness=0.32) | group("bike/drive") | intent("seated")
+crank_r = box(16, 8, 165) | move(bb_x, 52, bb_z - 20) | mat("crank", color=chrome, metallic=0.86, roughness=0.28) | group("bike/drive") | intent("seated")
+crank_l = box(16, 8, 165) | rot(0, 180, 0) | move(bb_x, -52, bb_z + 20) | mat("crank", color=chrome, metallic=0.86, roughness=0.28) | group("bike/drive") | intent("seated")
+pedal_r = box(78, 58, 12) | move(bb_x, 78, bb_z - 98) | mat("pedal", color=rubber, metallic=0.05, roughness=0.7) | group("bike/drive") | intent("seated")
+pedal_l = box(78, 58, 12) | move(bb_x, -78, bb_z + 98) | mat("pedal", color=rubber, metallic=0.05, roughness=0.7) | group("bike/drive") | intent("seated")
+cog = cyl(28, 5, segs=20, axis=y) | move(rear_x, 38, axle_z) | mat("cog", color=steel, metallic=0.82, roughness=0.3) | group("bike/drive") | intent("seated")
+chain_top = tube([(bb_x + 70, 42, bb_z + 18), (rear_x + 20, 40, axle_z + 22)], r=3.2) | mat("chain", color=steel, metallic=0.7, roughness=0.4) | group("bike/drive") | intent("seated")
+chain_bot = tube([(bb_x + 60, 42, bb_z - 28), (rear_x + 16, 40, axle_z - 24)], r=3.2) | mat("chain", color=steel, metallic=0.7, roughness=0.4) | group("bike/drive") | intent("seated")
+
+# --- Wicker basket on the bars ---
+# Crossed stakes and bands stand in for a weave. They do not pass over and under.
+basket_x = 500
+basket_z = 742
+basket_floor = box(250, 190, 8) | move(basket_x, 0, basket_z) | mat("wicker", color=wicker, metallic=0.0, roughness=0.72) | group("bike/basket") | intent("seated")
+_stake = box(7, 7, 168) | mat("wicker_stake", color=wicker_dark, metallic=0.0, roughness=0.7)
+stakes_front = inst(_stake, at=[(basket_x - 118, -88 + 29 * i, basket_z + 84) for i in range(7)], name="stake_f", group="bike/basket")
+stakes_back = inst(_stake, at=[(basket_x + 118, -88 + 29 * i, basket_z + 84) for i in range(7)], name="stake_b", group="bike/basket")
+stakes_left = inst(_stake, at=[(basket_x - 80 + 40 * i, 88, basket_z + 84) for i in range(5)], name="stake_l", group="bike/basket")
+stakes_right = inst(_stake, at=[(basket_x - 80 + 40 * i, -88, basket_z + 84) for i in range(5)], name="stake_r", group="bike/basket")
+
+_band = box(244, 6, 8) | mat("wicker_band", color=wicker, metallic=0.0, roughness=0.68)
+bands_l = inst(_band, at=[(basket_x, 92, basket_z + 36 + 32 * i) for i in range(5)], name="band_l", group="bike/basket")
+bands_r = inst(_band, at=[(basket_x, -92, basket_z + 36 + 32 * i) for i in range(5)], name="band_r", group="bike/basket")
+_band_end = box(6, 184, 8) | mat("wicker_band", color=wicker, metallic=0.0, roughness=0.68)
+bands_front = inst(_band_end, at=[(basket_x - 122, 0, basket_z + 36 + 32 * i) for i in range(5)], name="band_f", group="bike/basket")
+bands_back = inst(_band_end, at=[(basket_x + 122, 0, basket_z + 36 + 32 * i) for i in range(5)], name="band_b", group="bike/basket")
+
+rim_band = box(256, 198, 10) | cut(box(236, 178, 16)) | move(basket_x, 0, basket_z + 168) | mat("wicker_rim", color=wicker_dark, metallic=0.0, roughness=0.66) | group("bike/basket") | intent("seated")
+bracket_l = tube([(head_top_x + 28, 36, head_top_z + 48), (basket_x - 110, 70, basket_z + 70)], r=5) | mat("chrome_part", color=chrome, metallic=0.88, roughness=0.28) | group("bike/basket") | intent("seated")
+bracket_r = tube([(head_top_x + 28, -36, head_top_z + 48), (basket_x - 110, -70, basket_z + 70)], r=5) | mat("chrome_part", color=chrome, metallic=0.88, roughness=0.28) | group("bike/basket") | intent("seated")
