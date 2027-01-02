@@ -380,7 +380,7 @@
   </head>
   <body>
     <button id="viewport-exit" type="button">返回布局</button>
-    <div id="drop-overlay">松手加载模型或脚本</div>
+    <div id="drop-overlay">松手加载模型、脚本、文件夹或 ZIP 包</div>
     <div id="app" class="preview">
       <header id="topbar">
         <div id="top-left">
@@ -407,7 +407,7 @@
           <div id="asset-pane">
             <div id="asset-tools">
               <div class="row">
-                <label class="file-btn">打开文件<input id="open-file" type="file" accept=".sculta,.glb,.gltf,model/gltf-binary,model/gltf+json,text/plain" /></label>
+                <label class="file-btn">打开文件<input id="open-file" type="file" accept=".sculta,.glb,.gltf,.zip,model/gltf-binary,model/gltf+json,application/zip,text/plain" /></label>
                 <label class="file-btn">打开文件夹<input id="open-folder" type="file" webkitdirectory multiple /></label>
                 <button id="refresh-assets" type="button">刷新</button>
               </div>

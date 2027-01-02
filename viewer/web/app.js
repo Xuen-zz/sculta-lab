@@ -796,10 +796,48 @@ async function loadAsset(item) {
   await showExternalGlb(item.name || filePath, buffer);
 }
 
+function encodeDroppedPath(relPath) {
+  return String(relPath)
+    .split("/")
+    .filter(Boolean)
+    .map((seg) => encodeURIComponent(seg))
+    .join("/");
+}
+
+function showDropError(message) {
+  const text = String(message || "加载失败");
+  showErrorBanner(text);
+  setStatus(text, true);
+  showToast(text);
+}
+
+async function loadZipFile(file) {
+  const name = file.name || "archive.zip";
+  setStatus(`正在解压并载入 ${name}…`, false);
+  const res = await fetch(`/dropped-zip?name=${encodeURIComponent(name)}`, {
+    method: "POST",
+    body: await file.arrayBuffer(),
+  });
+  const payload = await res.json().catch(() => ({ ok: false, error: "解压响应无效" }));
+  if (!res.ok || !payload.ok) {
+    throw new Error(payload.error || `无法加载 ${name}`);
+  }
+  if (payload.kind === "sculta") {
+    await openDroppedScript(payload.name || name, payload.script || "");
+    return;
+  }
+  await openDroppedAsset(payload.kind, payload.entry, payload.name || name);
+}
+
 async function loadLocalFile(file) {
   const name = file.name || "未命名";
   const lower = name.toLowerCase();
+  showErrorBanner("");
   setStatus(`正在载入 ${name}…`, false);
+  if (lower.endsWith(".zip")) {
+    await loadZipFile(file);
+    return;
+  }
   if (lower.endsWith(".sculta")) {
     await recompute({ name, script_path: name, script: await file.text() });
     return;
@@ -812,8 +850,105 @@ async function loadLocalFile(file) {
     await showExternalGlb(name, await file.arrayBuffer());
     return;
   }
-  setStatus(`不支持的文件 ${name}`, true);
+  showDropError(`不支持的文件 ${name}（支持 .glb、.gltf、.sculta、.zip 或文件夹）`);
 }
+
+function pickBundleEntry(entries) {
+  const sorted = [...entries].sort((a, b) => a.path.localeCompare(b.path));
+  const baseName = (entry) => (entry.path.split("/").pop() || entry.name || "").toLowerCase();
+  return (
+    sorted.find((e) => baseName(e) === "model.glb") ||
+    sorted.find((e) => baseName(e).endsWith(".glb")) ||
+    sorted.find((e) => baseName(e).endsWith(".gltf")) ||
+    sorted.find((e) => baseName(e) === "model.sculta") ||
+    sorted.find((e) => baseName(e).endsWith(".sculta")) ||
+    sorted.find((e) => baseName(e).endsWith(".zip")) ||
+    null
+  );
+}
+
+async function loadFileBundle(entries) {
+  if (!entries || !entries.length) {
+    showDropError("未检测到可加载的文件");
+    return;
+  }
+  showErrorBanner("");
+  if (entries.length === 1) {
+    await loadLocalFile(entries[0].file);
+    return;
+  }
+  const preferred = pickBundleEntry(entries);
+  if (!preferred) {
+    showDropError("拖入的内容里没有 .glb、.gltf、.sculta 或 .zip 文件");
+    return;
+  }
+  const lower = preferred.path.toLowerCase();
+  const displayName = preferred.path.split("/").pop() || preferred.file.name || "未命名";
+  if (lower.endsWith(".zip")) {
+    await loadZipFile(preferred.file);
+    return;
+  }
+  if (lower.endsWith(".sculta")) {
+    await loadLocalFile(preferred.file);
+    return;
+  }
+  if (lower.endsWith(".glb")) {
+    await loadLocalFile(preferred.file);
+    return;
+  }
+  if (lower.endsWith(".gltf")) {
+    setStatus(`正在载入 ${displayName} 及附属资源…`, false);
+    await fetch("/dropped-reset", { method: "POST" });
+    for (const item of entries) {
+      const up = await fetch(`/dropped-upload?path=${encodeURIComponent(item.path)}`, {
+        method: "POST",
+        body: await item.file.arrayBuffer(),
+      });
+      if (!up.ok) throw new Error(`上传资源 ${item.path} 失败`);
+    }
+    await openDroppedAsset("gltf", preferred.path, displayName);
+    return;
+  }
+  showDropError(`不支持的文件 ${displayName}`);
+}
+
+async function openDroppedScript(name, script) {
+  showErrorBanner("");
+  setStatus(`正在载入 ${name}…`, false);
+  await recompute({ name, script_path: name, script });
+}
+
+async function openDroppedAsset(kind, entryPath, displayName) {
+  const name = displayName || String(entryPath).split("/").pop() || "model";
+  const url = `/dropped/${encodeDroppedPath(entryPath)}`;
+  showErrorBanner("");
+  setStatus(`正在载入 ${name}…`, false);
+  if (kind === "gltf") {
+    await showExternalGltfFromUrl(name, url);
+    return;
+  }
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`无法读取 ${name}（HTTP ${res.status}）`);
+  const buffer = await res.arrayBuffer();
+  await showExternalGlb(name, buffer);
+}
+
+window.__scultaSetDragging = (active) => {
+  document.body.classList.toggle("dragging", Boolean(active));
+};
+window.__scultaOpenDropped = (kind, entryPath, displayName) => {
+  openDroppedAsset(kind, entryPath, displayName).catch((err) => {
+    showDropError(`加载 ${displayName || entryPath} 失败：${err && err.message ? err.message : err}`);
+  });
+};
+window.__scultaOpenDroppedScript = (name, script) => {
+  openDroppedScript(name, script).catch((err) => {
+    showDropError(`加载脚本 ${name} 失败：${err && err.message ? err.message : err}`);
+  });
+};
+window.__scultaDropError = (message) => {
+  showDropError(message);
+};
 
 async function recompute(body) {
   const seq = ++requestSeq;
@@ -893,11 +1028,8 @@ async function showStatus(status, fit) {
   );
 }
 
-async function showExternalGlb(name, buffer) {
-  const loader = new GLTFLoader();
-  const payload = typeof buffer === "string" ? buffer : buffer;
-  lastGlbBytes = typeof buffer === "string" ? new TextEncoder().encode(buffer).buffer : buffer;
-  const gltf = await loader.parseAsync(payload, "");
+async function finalizeExternalGltf(name, gltf, rawBytes, isBinaryGlb) {
+  lastGlbBytes = rawBytes;
   viewingExternalGlb = true;
   currentModelKey = `glb:${name}`;
   scriptEl.value = "";
@@ -909,7 +1041,7 @@ async function showExternalGlb(name, buffer) {
   prepareLoadedScene(modelRoot);
   scene.add(modelRoot);
   applyMode(renderMode);
-  renderTextureInspect(modelRoot, lastGlbBytes);
+  renderTextureInspect(modelRoot, isBinaryGlb ? lastGlbBytes : null);
   setupAnimations(gltf.animations || []);
   renderPartTree();
   fitCamera(modelRoot);
@@ -918,20 +1050,38 @@ async function showExternalGlb(name, buffer) {
   selectorEl.textContent = "尚未选择";
   pickMetaEl.textContent = "";
   warningsEl.textContent = "外部 GLB 未做连通性检查";
-  wasmNote = "已载入外部 GLB";
+  wasmNote = isBinaryGlb ? "已载入外部 GLB" : "已载入外部 glTF";
   rememberPose(modelRoot);
   drawConnectionLine();
   const glbTris = countExportedGlbTriangles(modelRoot);
-  let check = inspectGlbBytes(lastGlbBytes);
-  try {
-    const serverCheck = await fetch("/export-check", { method: "POST", body: lastGlbBytes }).then((res) => res.json());
-    if (serverCheck && serverCheck.bbox) check = serverCheck;
-  } catch (err) {
-    check = inspectGlbBytes(lastGlbBytes);
+  let check = isBinaryGlb ? inspectGlbBytes(lastGlbBytes) : null;
+  if (isBinaryGlb && lastGlbBytes) {
+    try {
+      const serverCheck = await fetch("/export-check", { method: "POST", body: lastGlbBytes }).then((res) => res.json());
+      if (serverCheck && serverCheck.bbox) check = serverCheck;
+    } catch (err) {
+      check = inspectGlbBytes(lastGlbBytes);
+    }
   }
-  compareViewportSize(check);
-  renderExportCheck(check, glbTris);
+  if (check) {
+    compareViewportSize(check);
+    renderExportCheck(check, glbTris);
+  }
   setStatus(`${name} · 引擎三角面 — · 导出 GLB 三角面 ${glbTris} · ${wasmNote}`, false);
+}
+
+async function showExternalGlb(name, buffer) {
+  const loader = new GLTFLoader();
+  const isString = typeof buffer === "string";
+  const rawBytes = isString ? new TextEncoder().encode(buffer).buffer : buffer;
+  const gltf = await loader.parseAsync(buffer, "");
+  await finalizeExternalGltf(name, gltf, rawBytes, !isString);
+}
+
+async function showExternalGltfFromUrl(name, url) {
+  const loader = new GLTFLoader();
+  const gltf = await loader.loadAsync(url);
+  await finalizeExternalGltf(name, gltf, null, false);
 }
 
 function textureImageSize(texture) {
@@ -1388,19 +1538,27 @@ document.getElementById("update-app").addEventListener("click", async () => {
 openFileEl.addEventListener("change", async () => {
   const file = openFileEl.files && openFileEl.files[0];
   if (!file) return;
-  await loadLocalFile(file);
-  openFileEl.value = "";
+  try {
+    await loadLocalFile(file);
+  } catch (err) {
+    showDropError(`打开文件失败：${err && err.message ? err.message : err}`);
+  } finally {
+    openFileEl.value = "";
+  }
 });
 openFolderEl.addEventListener("change", async () => {
   const files = Array.from(openFolderEl.files || []);
-  const preferred = files.find((file) => file.name === "model.sculta")
-    || files.find((file) => /\.(sculta|glb|gltf)$/i.test(file.name));
-  if (!preferred) {
-    setStatus("这个文件夹里没有 .sculta、.glb 或 .gltf", true);
-    return;
+  try {
+    const entries = files.map((file) => ({
+      path: file.webkitRelativePath || file.name,
+      file,
+    }));
+    await loadFileBundle(entries);
+  } catch (err) {
+    showDropError(`打开文件夹失败：${err && err.message ? err.message : err}`);
+  } finally {
+    openFolderEl.value = "";
   }
-  await loadLocalFile(preferred);
-  openFolderEl.value = "";
 });
 document.getElementById("refresh-assets").addEventListener("click", () => refreshModelList());
 assetSearchEl.addEventListener("input", renderAssetList);
@@ -1737,6 +1895,49 @@ async function exportCurrentGlb() {
   URL.revokeObjectURL(url);
 }
 
+async function readEntryFiles(entry, prefix) {
+  if (!entry) return [];
+  if (entry.isFile) {
+    const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    return [{ path: rel, file }];
+  }
+  if (entry.isDirectory) {
+    if (entry.name === ".git" || entry.name === "__MACOSX" || entry.name === "node_modules") return [];
+    const reader = entry.createReader();
+    const all = [];
+    while (true) {
+      const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+      if (!batch || !batch.length) break;
+      for (const child of batch) {
+        const nextPrefix = prefix ? `${prefix}/${entry.name}` : entry.name;
+        const sub = await readEntryFiles(child, nextPrefix);
+        all.push(...sub);
+      }
+    }
+    return all;
+  }
+  return [];
+}
+
+async function collectDroppedEntries(dataTransfer) {
+  if (!dataTransfer) return [];
+  const items = Array.from(dataTransfer.items || []);
+  const webkitEntries = items
+    .map((item) => (typeof item.webkitGetAsEntry === "function" ? item.webkitGetAsEntry() : null))
+    .filter(Boolean);
+  if (webkitEntries.length) {
+    const collected = [];
+    for (const entry of webkitEntries) {
+      const files = await readEntryFiles(entry, "");
+      collected.push(...files);
+    }
+    if (collected.length) return collected;
+  }
+  const files = Array.from(dataTransfer.files || []);
+  return files.map((file) => ({ path: file.webkitRelativePath || file.name, file }));
+}
+
 function bindDropTarget() {
   let depth = 0;
   window.addEventListener("dragenter", (event) => {
@@ -1746,6 +1947,7 @@ function bindDropTarget() {
   });
   window.addEventListener("dragover", (event) => {
     event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
   });
   window.addEventListener("dragleave", (event) => {
     event.preventDefault();
@@ -1756,14 +1958,16 @@ function bindDropTarget() {
     event.preventDefault();
     depth = 0;
     document.body.classList.remove("dragging");
-    const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
-    if (!file) return;
-    const lower = file.name.toLowerCase();
-    if (!lower.endsWith(".sculta") && !lower.endsWith(".glb")) {
-      setStatus("请拖入 .sculta 或 .glb", true);
-      return;
+    try {
+      const entries = await collectDroppedEntries(event.dataTransfer);
+      if (!entries.length) {
+        showDropError("未读取到拖入的文件，请尝试点击左上角「打开文件」或重新拖入 .glb / .gltf / .sculta / .zip");
+        return;
+      }
+      await loadFileBundle(entries);
+    } catch (err) {
+      showDropError(`拖入加载失败：${err && err.message ? err.message : err}`);
     }
-    await loadLocalFile(file);
   });
 }
 

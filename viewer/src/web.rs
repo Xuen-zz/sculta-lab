@@ -15,7 +15,9 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 const DEFAULT_ADDR: &str = "127.0.0.1:8765";
-const MAX_BODY: usize = 16_000_000;
+const MAX_BODY: usize = 256_000_000;
+
+type DroppedStore = HashMap<String, Vec<u8>>;
 
 struct WebState {
     name: String,
@@ -35,6 +37,7 @@ pub fn serve() {
     let addr = std::env::var("SCULTA_VIEWER_ADDR").unwrap_or_else(|_| DEFAULT_ADDR.to_string());
     let state = Arc::new(Mutex::new(empty_state()));
     let timeline = Arc::new(Mutex::new(Timeline::default()));
+    let dropped = Arc::new(Mutex::new(DroppedStore::new()));
     let listener = TcpListener::bind(&addr).unwrap_or_else(|err| {
         panic!("无法在 {addr} 启动本地查看页：{err}");
     });
@@ -53,8 +56,9 @@ pub fn serve() {
             Ok(stream) => {
                 let state = Arc::clone(&state);
                 let timeline = Arc::clone(&timeline);
+                let dropped = Arc::clone(&dropped);
                 thread::spawn(move || {
-                    if let Err(err) = handle_client(stream, &state, &timeline) {
+                    if let Err(err) = handle_client(stream, &state, &timeline, &dropped) {
                         eprintln!("请求处理失败：{err}");
                     }
                 });
@@ -205,6 +209,7 @@ fn handle_client(
     mut stream: TcpStream,
     state: &Mutex<WebState>,
     timeline: &Mutex<Timeline>,
+    dropped: &Mutex<DroppedStore>,
 ) -> std::io::Result<()> {
     let request = read_request(&mut stream)?;
     let path = request.path.split('?').next().unwrap_or("/");
@@ -271,6 +276,39 @@ fn handle_client(
         }
         ("GET" | "HEAD", "/lab-file") => {
             serve_lab_file(&mut stream, &request.path, head_only)
+        }
+        ("POST", "/dropped-reset") => {
+            dropped.lock().expect("dropped store").clear();
+            write_response(
+                &mut stream,
+                200,
+                "application/json; charset=utf-8",
+                br#"{"ok":true}"#,
+                false,
+            )
+        }
+        ("POST", "/dropped-upload") => {
+            let next = handle_dropped_upload(dropped, &request.path, request.body);
+            let code = if next.get("ok").and_then(Value::as_bool) == Some(true) {
+                200
+            } else {
+                400
+            };
+            let body = serde_json::to_vec(&next).unwrap_or_else(|_| b"{}".to_vec());
+            write_response(&mut stream, code, "application/json; charset=utf-8", &body, false)
+        }
+        ("POST", "/dropped-zip") => {
+            let next = handle_dropped_zip(dropped, &request.path, &request.body);
+            let code = if next.get("ok").and_then(Value::as_bool) == Some(true) {
+                200
+            } else {
+                400
+            };
+            let body = serde_json::to_vec(&next).unwrap_or_else(|_| b"{}".to_vec());
+            write_response(&mut stream, code, "application/json; charset=utf-8", &body, false)
+        }
+        ("GET" | "HEAD", path) if path.starts_with("/dropped/") => {
+            serve_dropped_file(&mut stream, dropped, path, head_only)
         }
         ("POST", "/update") => {
             let next = update_from_github();
@@ -1368,16 +1406,225 @@ fn serve_file(stream: &mut TcpStream, path: PathBuf, head_only: bool) -> std::io
 }
 
 fn mime_for(path: &Path) -> &'static str {
-    match path.extension().and_then(|ext| ext.to_str()).unwrap_or("") {
+    match path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
         "html" => "text/html; charset=utf-8",
         "js" | "mjs" => "text/javascript; charset=utf-8",
         "json" => "application/json; charset=utf-8",
         "css" => "text/css; charset=utf-8",
         "glb" => "model/gltf-binary",
         "gltf" => "model/gltf+json",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
         "txt" | "sculta" => "text/plain; charset=utf-8",
         "wasm" => "application/wasm",
         _ => "application/octet-stream",
+    }
+}
+
+fn normalize_dropped_path(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().replace('\\', "/");
+    let stripped = trimmed.trim_start_matches("./").trim_start_matches('/');
+    if stripped.is_empty() {
+        return None;
+    }
+    let mut parts = Vec::new();
+    for seg in stripped.split('/') {
+        if seg.is_empty() || seg == "." {
+            continue;
+        }
+        if seg == ".." {
+            return None;
+        }
+        parts.push(seg);
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join("/"))
+    }
+}
+
+fn handle_dropped_upload(dropped: &Mutex<DroppedStore>, raw_path: &str, body: Vec<u8>) -> Value {
+    let Some(rel) = query_value(raw_path, "path").and_then(|p| normalize_dropped_path(&p)) else {
+        return json!({ "ok": false, "error": "无效的文件路径" });
+    };
+    let reset = query_value(raw_path, "reset").as_deref() == Some("1");
+    let bytes = body.len();
+    let mut store = dropped.lock().expect("dropped store");
+    if reset {
+        store.clear();
+    }
+    store.insert(rel.clone(), body);
+    json!({ "ok": true, "path": rel, "bytes": bytes })
+}
+
+fn serve_dropped_file(
+    stream: &mut TcpStream,
+    dropped: &Mutex<DroppedStore>,
+    raw_path: &str,
+    head_only: bool,
+) -> std::io::Result<()> {
+    let stripped = raw_path.strip_prefix("/dropped/").unwrap_or("");
+    let decoded = percent_decode(stripped);
+    let Some(rel) = normalize_dropped_path(&decoded) else {
+        return write_response(stream, 404, "text/plain; charset=utf-8", b"not found", head_only);
+    };
+    let found = {
+        let store = dropped.lock().expect("dropped store");
+        store.get(&rel).cloned().or_else(|| {
+            let lower = rel.to_ascii_lowercase();
+            store
+                .iter()
+                .find(|(k, _)| k.to_ascii_lowercase() == lower)
+                .map(|(_, v)| v.clone())
+        })
+    };
+    match found {
+        Some(bytes) => write_response(stream, 200, mime_for(Path::new(&rel)), &bytes, head_only),
+        None => write_response(stream, 404, "text/plain; charset=utf-8", b"not found", head_only),
+    }
+}
+
+fn collect_extracted_files(base: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name == "__MACOSX" || name == ".DS_Store" || name == ".git" || name == "node_modules" {
+            continue;
+        }
+        if path.is_dir() {
+            collect_extracted_files(base, &path, out);
+        } else if path.is_file() {
+            if let Ok(rel) = path.strip_prefix(base) {
+                let rel_str = rel.to_string_lossy().replace('\\', "/");
+                if let Some(norm) = normalize_dropped_path(&rel_str) {
+                    out.push((norm, path));
+                }
+            }
+        }
+    }
+}
+
+fn pick_dropped_entry(paths: &[String]) -> Option<(&'static str, String)> {
+    let mut sorted = paths.to_vec();
+    sorted.sort();
+    let lower_name = |p: &str| {
+        p.rsplit('/')
+            .next()
+            .unwrap_or(p)
+            .to_ascii_lowercase()
+    };
+    if let Some(p) = sorted.iter().find(|p| lower_name(p) == "model.glb") {
+        return Some(("glb", p.clone()));
+    }
+    if let Some(p) = sorted.iter().find(|p| lower_name(p).ends_with(".glb")) {
+        return Some(("glb", p.clone()));
+    }
+    if let Some(p) = sorted.iter().find(|p| lower_name(p).ends_with(".gltf")) {
+        return Some(("gltf", p.clone()));
+    }
+    if let Some(p) = sorted.iter().find(|p| lower_name(p) == "model.sculta") {
+        return Some(("sculta", p.clone()));
+    }
+    if let Some(p) = sorted.iter().find(|p| lower_name(p).ends_with(".sculta")) {
+        return Some(("sculta", p.clone()));
+    }
+    None
+}
+
+fn handle_dropped_zip(dropped: &Mutex<DroppedStore>, raw_path: &str, body: &[u8]) -> Value {
+    if body.is_empty() {
+        return json!({ "ok": false, "error": "ZIP 文件为空" });
+    }
+    let display_zip = query_value(raw_path, "name").unwrap_or_else(|| "archive.zip".to_string());
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp_root = std::env::temp_dir().join(format!(
+        "sculta-drop-{}-{}",
+        std::process::id(),
+        nonce
+    ));
+    let zip_path = tmp_root.join("upload.zip");
+    let extract_dir = tmp_root.join("extracted");
+    if let Err(err) = fs::create_dir_all(&extract_dir) {
+        return json!({ "ok": false, "error": format!("创建临时目录失败：{err}") });
+    }
+    let result = (|| -> Result<Value, String> {
+        fs::write(&zip_path, body).map_err(|e| format!("写入临时 ZIP 失败：{e}"))?;
+        let extracted = if cfg!(target_os = "macos") {
+            std::process::Command::new("/usr/bin/ditto")
+                .args(["-x", "-k"])
+                .arg(&zip_path)
+                .arg(&extract_dir)
+                .output()
+        } else {
+            std::process::Command::new("unzip")
+                .args(["-qq", "-o"])
+                .arg(&zip_path)
+                .arg("-d")
+                .arg(&extract_dir)
+                .output()
+        };
+        let out = extracted.map_err(|e| format!("解压 ZIP 失败：{e}"))?;
+        if !out.status.success() {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            return Err(format!("ZIP 解压失败：{}", stderr.trim()));
+        }
+        let mut files = Vec::new();
+        collect_extracted_files(&extract_dir, &extract_dir, &mut files);
+        let rels: Vec<String> = files.iter().map(|(r, _)| r.clone()).collect();
+        let Some((kind, entry)) = pick_dropped_entry(&rels) else {
+            return Err(format!(
+                "{display_zip} 里没有找到 .glb、.gltf 或 .sculta 文件"
+            ));
+        };
+        let entry_name = entry.rsplit('/').next().unwrap_or(&entry).to_string();
+        if kind == "sculta" {
+            let (_, disk_path) = files
+                .iter()
+                .find(|(r, _)| r == &entry)
+                .ok_or_else(|| "无法读取脚本文件".to_string())?;
+            let script = fs::read_to_string(disk_path)
+                .map_err(|e| format!("读取 {entry_name} 失败：{e}"))?;
+            return Ok(json!({
+                "ok": true,
+                "kind": "sculta",
+                "entry": entry,
+                "name": entry_name,
+                "script": script,
+            }));
+        }
+        let mut next_store = DroppedStore::new();
+        for (rel, disk_path) in files {
+            if let Ok(bytes) = fs::read(&disk_path) {
+                next_store.insert(rel, bytes);
+            }
+        }
+        *dropped.lock().expect("dropped store") = next_store;
+        Ok(json!({
+            "ok": true,
+            "kind": kind,
+            "entry": entry,
+            "name": entry_name,
+        }))
+    })();
+    let _ = fs::remove_dir_all(&tmp_root);
+    match result {
+        Ok(val) => val,
+        Err(msg) => json!({ "ok": false, "error": msg }),
     }
 }
 
@@ -1449,4 +1696,49 @@ fn build_commit(root: &Path) -> String {
         .map(|text| text.trim().to_string())
         .filter(|text| !text.is_empty())
         .unwrap_or_else(|| "unknown".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_dropped_path_rejects_traversal_and_normalizes_slashes() {
+        assert_eq!(normalize_dropped_path("model.glb"), Some("model.glb".into()));
+        assert_eq!(
+            normalize_dropped_path("./sub\\textures/albedo.png"),
+            Some("sub/textures/albedo.png".into())
+        );
+        assert_eq!(normalize_dropped_path("../secret.glb"), None);
+        assert_eq!(normalize_dropped_path("a/../b.glb"), None);
+        assert_eq!(normalize_dropped_path(""), None);
+    }
+
+    #[test]
+    fn pick_dropped_entry_prefers_model_glb_then_glb_gltf_sculta() {
+        let bundle = vec![
+            "notes.md".into(),
+            "script.txt".into(),
+            "model.sculta".into(),
+            "dir/model.glb".into(),
+        ];
+        assert_eq!(
+            pick_dropped_entry(&bundle),
+            Some(("glb", "dir/model.glb".into()))
+        );
+
+        let gltf_bundle = vec!["tex/base.png".into(), "scene.bin".into(), "asset.gltf".into()];
+        assert_eq!(
+            pick_dropped_entry(&gltf_bundle),
+            Some(("gltf", "asset.gltf".into()))
+        );
+
+        let script_bundle = vec!["README.md".into(), "model.sculta".into()];
+        assert_eq!(
+            pick_dropped_entry(&script_bundle),
+            Some(("sculta", "model.sculta".into()))
+        );
+
+        assert_eq!(pick_dropped_entry(&["readme.txt".into()]), None);
+    }
 }

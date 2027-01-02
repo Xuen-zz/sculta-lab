@@ -2,18 +2,93 @@ import Cocoa
 import Foundation
 import WebKit
 
+final class DropWebView: WKWebView {
+    var onDragActive: ((Bool) -> Void)?
+    var onDropURLs: (([URL]) -> Void)?
+
+    override init(frame: CGRect, configuration: WKWebViewConfiguration) {
+        super.init(frame: frame, configuration: configuration)
+        registerForDraggedTypes([.fileURL])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func droppedFileURLs(from sender: NSDraggingInfo) -> [URL] {
+        let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
+        return (sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL]) ?? []
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let urls = droppedFileURLs(from: sender)
+        if !urls.isEmpty {
+            onDragActive?(true)
+            return .copy
+        }
+        return super.draggingEntered(sender)
+    }
+
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let urls = droppedFileURLs(from: sender)
+        if !urls.isEmpty {
+            return .copy
+        }
+        return super.draggingUpdated(sender)
+    }
+
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        onDragActive?(false)
+        super.draggingExited(sender)
+    }
+
+    override func draggingEnded(_ sender: NSDraggingInfo) {
+        onDragActive?(false)
+        super.draggingEnded(sender)
+    }
+
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        if !droppedFileURLs(from: sender).isEmpty {
+            return true
+        }
+        return super.prepareForDragOperation(sender)
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let urls = droppedFileURLs(from: sender)
+        onDragActive?(false)
+        if !urls.isEmpty {
+            onDropURLs?(urls)
+            return true
+        }
+        return super.performDragOperation(sender)
+    }
+}
+
 final class LabApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     private var window: NSWindow?
-    private var webView: WKWebView?
+    private var webView: DropWebView?
     private var viewer: Process?
     private var startedViewer = false
     private var pageURL = URL(string: "http://127.0.0.1:8765/")!
+    private var pageLoaded = false
+    private var pendingDropURLs: [URL] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         do {
             try bootstrapAndShow()
         } catch {
             presentFatal(error.localizedDescription)
+        }
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        if urls.isEmpty { return }
+        if pageLoaded {
+            handleDroppedURLs(urls)
+        } else {
+            pendingDropURLs.append(contentsOf: urls)
         }
     }
 
@@ -43,6 +118,15 @@ final class LabApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             return
         }
         decisionHandler(.cancel)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        pageLoaded = true
+        if !pendingDropURLs.isEmpty {
+            let queued = pendingDropURLs
+            pendingDropURLs.removeAll()
+            handleDroppedURLs(queued)
+        }
     }
 
     private func bootstrapAndShow() throws {
@@ -169,10 +253,16 @@ final class LabApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     private func showWindow() {
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.add(self, name: "exportGlb")
-        let view = WKWebView(frame: .zero, configuration: configuration)
+        let view = DropWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = self
         view.uiDelegate = self
         view.allowsBackForwardNavigationGestures = false
+        view.onDragActive = { [weak self] active in
+            self?.evalJS("window.__scultaSetDragging && window.__scultaSetDragging(\(active ? "true" : "false"));")
+        }
+        view.onDropURLs = { [weak self] urls in
+            self?.handleDroppedURLs(urls)
+        }
 
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900),
@@ -318,6 +408,222 @@ final class LabApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
     private func isLocalViewerURL(_ url: URL) -> Bool {
         guard let host = url.host else { return false }
         return host == "127.0.0.1" || host == "localhost"
+    }
+
+    private func evalJS(_ script: String) {
+        DispatchQueue.main.async { [weak self] in
+            self?.webView?.evaluateJavaScript(script, completionHandler: nil)
+        }
+    }
+
+    private func jsString(_ value: String) -> String {
+        if let data = try? JSONSerialization.data(withJSONObject: [value]),
+           let arr = String(data: data, encoding: .utf8),
+           arr.count >= 2 {
+            return String(arr.dropFirst().dropLast())
+        }
+        return "\"\""
+    }
+
+    private func reportDropError(_ message: String) {
+        evalJS("window.__scultaDropError && window.__scultaDropError(\(jsString(message)));")
+    }
+
+    private func handleDroppedURLs(_ urls: [URL]) {
+        let baseURL = self.pageURL
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            do {
+                try self.processDroppedURLs(urls, baseURL: baseURL)
+            } catch {
+                self.reportDropError("拖入加载失败：\(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func collectFiles(in directory: URL) -> [(String, URL)] {
+        let fm = FileManager.default
+        let stdBase = directory.standardizedFileURL.path
+        guard let enumerator = fm.enumerator(
+            at: directory,
+            includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            return []
+        }
+        var items: [(String, URL)] = []
+        for case let fileURL as URL in enumerator {
+            let name = fileURL.lastPathComponent
+            if name == "__MACOSX" || name == ".git" || name == "node_modules" || name == "target" {
+                enumerator.skipDescendants()
+                continue
+            }
+            let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey])
+            if values?.isRegularFile == true {
+                let fullPath = fileURL.standardizedFileURL.path
+                var rel = fullPath.hasPrefix(stdBase + "/") ? String(fullPath.dropFirst(stdBase.count + 1)) : name
+                if rel.isEmpty { rel = name }
+                items.append((rel, fileURL))
+            }
+        }
+        return items
+    }
+
+    private func pickEntry(from files: [(String, URL)]) -> (String, String, URL)? {
+        let sorted = files.sorted { $0.0 < $1.0 }
+        let baseName: ((String, URL)) -> String = { URL(fileURLWithPath: $0.0).lastPathComponent.lowercased() }
+        if let m = sorted.first(where: { baseName($0) == "model.glb" }) { return ("glb", m.0, m.1) }
+        if let m = sorted.first(where: { baseName($0).hasSuffix(".glb") }) { return ("glb", m.0, m.1) }
+        if let m = sorted.first(where: { baseName($0).hasSuffix(".gltf") }) { return ("gltf", m.0, m.1) }
+        if let m = sorted.first(where: { baseName($0) == "model.sculta" }) { return ("sculta", m.0, m.1) }
+        if let m = sorted.first(where: { baseName($0).hasSuffix(".sculta") }) { return ("sculta", m.0, m.1) }
+        if let m = sorted.first(where: { baseName($0).hasSuffix(".zip") }) { return ("zip", m.0, m.1) }
+        return nil
+    }
+
+    private func postBytes(to url: URL, data: Data) throws -> Data {
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.httpBody = data
+        req.timeoutInterval = 120
+        let sem = DispatchSemaphore(value: 0)
+        var outData: Data?
+        var outResp: HTTPURLResponse?
+        var outErr: Error?
+        URLSession.shared.dataTask(with: req) { data, resp, err in
+            outData = data
+            outResp = resp as? HTTPURLResponse
+            outErr = err
+            sem.signal()
+        }.resume()
+        sem.wait()
+        if let outErr { throw outErr }
+        let code = outResp?.statusCode ?? 0
+        guard (200..<300).contains(code) else {
+            let msg = outData.flatMap { String(data: $0, encoding: .utf8) } ?? "HTTP \(code)"
+            throw LabError.message(msg)
+        }
+        return outData ?? Data()
+    }
+
+    private func uploadBundle(_ files: [(String, URL)], baseURL: URL) throws {
+        guard let resetURL = URL(string: "/dropped-reset", relativeTo: baseURL) else {
+            throw LabError.message("无效的本地服务地址")
+        }
+        _ = try postBytes(to: resetURL, data: Data())
+        for (rel, fileURL) in files {
+            guard var comp = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { continue }
+            comp.path = "/dropped-upload"
+            comp.queryItems = [URLQueryItem(name: "path", value: rel)]
+            guard let uploadURL = comp.url else { continue }
+            let data = try Data(contentsOf: fileURL)
+            _ = try postBytes(to: uploadURL, data: data)
+        }
+    }
+
+    private func processDroppedURLs(_ urls: [URL], baseURL: URL) throws {
+        let fm = FileManager.default
+        if urls.count == 1 {
+            let url = urls[0]
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: url.path, isDirectory: &isDir) else {
+                throw LabError.message("找不到文件：\(url.lastPathComponent)")
+            }
+            if isDir.boolValue {
+                let files = collectFiles(in: url)
+                try openFileSet(files, label: url.lastPathComponent, baseURL: baseURL)
+                return
+            }
+            let ext = url.pathExtension.lowercased()
+            if ext == "zip" {
+                try openZipFile(url, baseURL: baseURL)
+                return
+            }
+            if ext == "sculta" {
+                let text = try String(contentsOf: url, encoding: .utf8)
+                evalJS("window.__scultaOpenDroppedScript && window.__scultaOpenDroppedScript(\(jsString(url.lastPathComponent)), \(jsString(text)));")
+                return
+            }
+            if ext == "glb" {
+                try uploadBundle([(url.lastPathComponent, url)], baseURL: baseURL)
+                evalJS("window.__scultaOpenDropped && window.__scultaOpenDropped(\"glb\", \(jsString(url.lastPathComponent)), \(jsString(url.lastPathComponent)));")
+                return
+            }
+            if ext == "gltf" {
+                let parent = url.deletingLastPathComponent()
+                let files = collectFiles(in: parent)
+                let entryRel = url.lastPathComponent
+                let bundle = files.isEmpty ? [(entryRel, url)] : files
+                try uploadBundle(bundle, baseURL: baseURL)
+                evalJS("window.__scultaOpenDropped && window.__scultaOpenDropped(\"gltf\", \(jsString(entryRel)), \(jsString(url.lastPathComponent)));")
+                return
+            }
+            throw LabError.message("不支持的文件类型：\(url.lastPathComponent)（支持 .glb、.gltf、.sculta、.zip 或文件夹）")
+        }
+
+        var collected: [(String, URL)] = []
+        for url in urls {
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: url.path, isDirectory: &isDir) {
+                if isDir.boolValue {
+                    let prefix = url.lastPathComponent
+                    for (rel, subURL) in collectFiles(in: url) {
+                        collected.append(("\(prefix)/\(rel)", subURL))
+                    }
+                } else {
+                    collected.append((url.lastPathComponent, url))
+                }
+            }
+        }
+        try openFileSet(collected, label: "拖入文件", baseURL: baseURL)
+    }
+
+    private func openFileSet(_ files: [(String, URL)], label: String, baseURL: URL) throws {
+        guard let (kind, entryRel, entryURL) = pickEntry(from: files) else {
+            throw LabError.message("\(label) 里没有找到 .glb、.gltf、.sculta 或 .zip 文件")
+        }
+        let displayName = entryURL.lastPathComponent
+        if kind == "zip" {
+            try openZipFile(entryURL, baseURL: baseURL)
+            return
+        }
+        if kind == "sculta" {
+            let text = try String(contentsOf: entryURL, encoding: .utf8)
+            evalJS("window.__scultaOpenDroppedScript && window.__scultaOpenDroppedScript(\(jsString(displayName)), \(jsString(text)));")
+            return
+        }
+        if kind == "glb" {
+            try uploadBundle([(displayName, entryURL)], baseURL: baseURL)
+            evalJS("window.__scultaOpenDropped && window.__scultaOpenDropped(\"glb\", \(jsString(displayName)), \(jsString(displayName)));")
+            return
+        }
+        try uploadBundle(files, baseURL: baseURL)
+        evalJS("window.__scultaOpenDropped && window.__scultaOpenDropped(\"gltf\", \(jsString(entryRel)), \(jsString(displayName)));")
+    }
+
+    private func openZipFile(_ url: URL, baseURL: URL) throws {
+        guard var comp = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
+            throw LabError.message("无效的本地服务地址")
+        }
+        comp.path = "/dropped-zip"
+        comp.queryItems = [URLQueryItem(name: "name", value: url.lastPathComponent)]
+        guard let zipURL = comp.url else { throw LabError.message("无法构造解压请求") }
+        let data = try Data(contentsOf: url)
+        let respData = try postBytes(to: zipURL, data: data)
+        guard let json = try? JSONSerialization.jsonObject(with: respData) as? [String: Any],
+              json["ok"] as? Bool == true,
+              let kind = json["kind"] as? String else {
+            let errText = (try? JSONSerialization.jsonObject(with: respData) as? [String: Any])?["error"] as? String
+            throw LabError.message(errText ?? "无法解析 \(url.lastPathComponent)")
+        }
+        let name = json["name"] as? String ?? url.lastPathComponent
+        if kind == "sculta" {
+            let script = json["script"] as? String ?? ""
+            evalJS("window.__scultaOpenDroppedScript && window.__scultaOpenDroppedScript(\(jsString(name)), \(jsString(script)));")
+        } else {
+            let entry = json["entry"] as? String ?? name
+            evalJS("window.__scultaOpenDropped && window.__scultaOpenDropped(\(jsString(kind)), \(jsString(entry)), \(jsString(name)));")
+        }
     }
 }
 
