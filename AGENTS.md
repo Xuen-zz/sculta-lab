@@ -2,13 +2,95 @@
 
 本仓库用来测试 Sculta：一个面向智能体的纯 Rust 三维建模引擎，定位接近无界面的 Blender 核心。用户之后可能会让智能体在这里用 Sculta 建模。先按本文把引擎编译并跑通，再开始建模。完整语言和命令表以钉住的上游文档为准，不要把本文当成命令手册。
 
+## 技术栈
+
+- 建模核心的 CLI、MCP 和 WASM 保持纯 Rust。核心体积目标是不超过 5MB。现在不要加入 UV 或 LOD 库。
+- 查看器和参数控制是网页，使用 Three.js。用户打开的是这个网页，不是原生窗口。
+- 建模核心编成 WASM 后，浏览器直接运行引擎。本仓库的 Rust 进程负责本地服务、智能体 HTTP 接口、装配辅助改写和连通性检查。
+- 多轮视觉复查和智能体编排可以用 TypeScript 或 Python。不要在应用里再放一个模型，也不要索取 API 密钥。
+- 路线图见 [`ROADMAP.md`](ROADMAP.md)。
+
 ## 上游只读
 
 - 本仓库：`https://github.com/Xuen-zz/sculta-lab`
-- 引擎源码：子模块 `vendor/sculta`，来自 `https://github.com/wrong-nebula/sculta`
-- 钉住的提交：`36d0cfe89252ebdfd3bd8918f3783af2e897d275`（记录在 `vendor/SCULTA_PIN.md` 和子模块指针里）
-- 对上游只有拉取权限。不要向 `wrong-nebula/sculta` 推送，不要改子模块里的源码。
+- 引擎源码：子模块 `vendor/sculta`，来自 `https://github.com/Xuen-zz/sculta-game`，分支 `game-engine-v0.4`，标签 `v0.4`
+- 钉住的提交：`616ac182120253983b63e76752a834c49aa6b752`（记录在 `vendor/SCULTA_PIN.md` 和子模块指针里）
+- 上游仍是 `https://github.com/wrong-nebula/sculta`。不要向 `wrong-nebula/sculta` 推送，不要改子模块里的源码。
 - 不要使用名称相近的 `https://github.com/ndbs-prj/sculta`。
+
+## 外部智能体一次构建
+
+项目自己的代码用 Rust。外部智能体的建模规则、坐标和示例脚本见 [`AGENT_GUIDE.md`](AGENT_GUIDE.md)。
+
+macOS 安装包的工作目录是 `~/Library/Application Support/Sculta Lab/lab`，程序已经编译好：在该目录里跳过下面的编译步骤，直接运行 `./target/release/game-sculta`。
+
+从源码使用时，先编译钉住的引擎，再编译本仓库的 `game-sculta`：
+
+```bash
+git submodule update --init --recursive
+(cd vendor/sculta && cargo build --release --locked)
+cargo build --release --workspace
+```
+
+一次构建会执行脚本、做几何检查、导出 `model.glb`、渲染 `four_view.png`，并写运行记录：
+
+```bash
+./target/release/game-sculta build <script_path> --name <asset_name> --out <output_dir> --json
+```
+
+带 `--json` 时，标准输出只有 JSON 回执，调试日志在标准错误。每次构建写入 `logs/runs/<YYYYMMDD_HHMMSS>_<asset_name>/`，其中有 `script.txt`、`result.json`、`four_view.png` 和 `model.glb`。时间戳用机器时钟，本环境是 UTC。`--out` 目录得到同样的四个文件。
+
+## 硬门禁：build 和 verify 都必须通过
+
+游戏资产只有同时满足下面两条才算完成，缺一条就不得交付，也不得在回复里说已经完成：
+
+1. `game-sculta build` 退出码为 0，回执里 `ok` 为 `true`，`blocking_errors` 是空数组。
+2. 随后对同一输出目录运行 `game-sculta verify`，退出码为 0。
+
+```bash
+./target/release/game-sculta build <script_path> --name <asset_name> --out <output_dir> --json &&
+./target/release/game-sculta verify <output_dir>
+```
+
+`blocking_errors` 的每一项有 `code`、`reason`、`line`、`column`。任意一项都会让 `ok` 为 `false`、退出码为 1。
+
+| `code` | 触发条件 |
+| --- | --- |
+| `engine_error` | 脚本或引擎报错 |
+| `setup_failed`、`io_error` | 读不到脚本、跑不起引擎、写不出文件等 |
+| `missing_artifact` | 引擎没有写出 `model.glb` 或 `four_view.png` |
+| `geometry_unreadable` | GLB 读不出网格 |
+| `invalid_bounds` | 顶点含 NaN 或无穷大，或包围盒某一轴厚度为零 |
+| `non_watertight` | 网格不水密 |
+| `disconnected_components`、`floating_parts` | 部件不连通或悬空。只有 `--allow-multi-part` 会把它们降为警告 |
+| `triangle_budget` | 超过类别的三角面上限 |
+| `export_check_failed` | 导出回读失败，或源场景尺寸与 GLB 尺寸不一致 |
+| `missing_uv` | 某个网格没有 `TEXCOORD_0` |
+| `missing_texture` | `build` 总是带 `--bake-textures`：某些面没有材质，或参与烘焙的材质缺少内嵌的 base color、metallic-roughness、occlusion 贴图。玻璃（半透明、透射）和自发光材质引擎不烘焙，不要求贴图 |
+
+`build` 在 `result.json` 里写入 `stamp`：`model.glb`、`script.txt`、`four_view.png` 的 SHA-256，以及覆盖整份回执的 `receipt_sha256`。`verify <output_dir|result.json>` 按磁盘上的文件重算；回执或任一文件被改过、缺失、`blocking_errors` 非空或 `ok` 不是 `true`，都会失败。
+
+- 不要手改 `result.json`、`model.glb` 或戳记。有问题就改 `.sculta` 脚本，再重新 `build`。
+- 改过脚本后必须重新 `build`。`verify` 核对的是输出目录里的 `script.txt` 副本，不会去读原脚本。
+- `build` 用 `--scene` 导出。被 `add` 等运算用过的辅助部件仍会进入 GLB，而且不烘焙贴图，门禁会报 `missing_texture`。给辅助部件名加 `_` 前缀，或用 `del()` 去掉。
+- 只有资产本来就应当分件时才用 `--allow-multi-part`，并在汇报里写明。回执会记录 `allow_multi_part`。
+- 戳记是不带密钥的 SHA-256，用来发现改动和换文件，不能防止有意重算哈希的伪造。
+
+测试需要先编译好钉住的引擎，其中会做一次真实贴图烘焙，需要一两分钟：
+
+```bash
+cargo test -p game-sculta
+```
+
+MCP：
+
+```bash
+./target/release/game-sculta mcp --root .
+```
+
+工具名是 `build_game_asset`。输入为 snake_case 的 `name`、类别 `category`、完整 `script`，以及默认 `false` 的 `allow_multi_part`。它和命令行走同一条构建路径，并在可以时返回四视图 PNG。硬门禁同样适用：输出在 `<root>/logs/mcp/<name>/`，MCP 构建后运行 `game-sculta verify <root>/logs/mcp/<name>`。
+
+钉住引擎的场景是右手系、Z 向上、前方为 `-Y`，默认单位是米。本仓库的游戏脚本使用 `units("mm")`。
 
 ## 获取源码并编译
 
@@ -17,7 +99,7 @@
 ```bash
 git submodule update --init --recursive
 git -C vendor/sculta rev-parse HEAD
-# 必须输出 36d0cfe89252ebdfd3bd8918f3783af2e897d275
+# 必须输出 616ac182120253983b63e76752a834c49aa6b752
 
 cd vendor/sculta
 cargo build --release --locked
@@ -89,6 +171,50 @@ MCP 服务：
 - `vendor/sculta/docs/reference/language-and-formats.md`
 - `vendor/sculta/skills/sculta/SKILL.md`
 
+## 智能体控制查看器
+
+不要在查看器里再放一个模型，也不要设置或索取 API 密钥。建模由你直接调用本机 HTTP 接口完成。网页只负责显示。
+
+先编译 WASM，再在仓库根目录启动查看器，并保持进程运行：
+
+```bash
+rustup target add wasm32-unknown-unknown
+(cd vendor/sculta && RUSTFLAGS="-C target-feature=+simd128" cargo build --locked --profile wasm-release --target wasm32-unknown-unknown -p sculta-wasm)
+cargo run -p sculta-viewer --release
+```
+
+默认地址是 `http://127.0.0.1:8765`。接口：
+
+| 方法 | 路径 | 作用 |
+| --- | --- | --- |
+| `GET` | `/agent/state` | 当前脚本、inspect 文本、三角面数、顶点数、漂浮壳体警告、参数、上次面拾取选择器 |
+| `GET` | `/agent/script` | 当前 `.sculta` 脚本 |
+| `GET` | `/agent/selector` | 上次面拾取选择器 |
+| `POST` | `/agent/selector` | 写入选择器。页面点选面时也会调用 |
+| `POST` | `/agent/script` | 载入或替换脚本并重新计算。JSON 用 `path`（仓库内相对路径）或 `script` |
+| `POST` | `/agent/recompute` | 按当前脚本重新计算 |
+| `POST` | `/agent/param` | 修改一个顶部数值参数并重新计算。JSON：`{"name":"w","value":148}` |
+| `POST` | `/agent/render` | 渲染前视、右视、顶视、ISO。可传 `{"views":["front","right","top","iso"]}` |
+| `GET` | `/agent/view/front.png` | 以及 `right`、`top`、`iso`。没有缓存时现场渲染 |
+
+载入复古相机、改宽度、重新计算并取四视图：
+
+```bash
+curl -s http://127.0.0.1:8765/agent/state
+curl -s -X POST http://127.0.0.1:8765/agent/script -H 'Content-Type: application/json' -d '{"path":"models/vintage-camera/model.sculta"}'
+curl -s -X POST http://127.0.0.1:8765/agent/param -H 'Content-Type: application/json' -d '{"name":"w","value":148}'
+curl -s -X POST http://127.0.0.1:8765/agent/recompute
+curl -s -X POST http://127.0.0.1:8765/agent/render -H 'Content-Type: application/json' -d '{"views":["front","right","top","iso"]}'
+curl -s -o /tmp/camera-front.png http://127.0.0.1:8765/agent/view/front.png
+curl -s -o /tmp/camera-right.png http://127.0.0.1:8765/agent/view/right.png
+curl -s -o /tmp/camera-top.png http://127.0.0.1:8765/agent/view/top.png
+curl -s -o /tmp/camera-iso.png http://127.0.0.1:8765/agent/view/iso.png
+curl -s http://127.0.0.1:8765/agent/script
+curl -s http://127.0.0.1:8765/agent/selector
+```
+
+`path` 必须是仓库内相对路径，不能包含 `..`。inspect 失败时接口返回错误，页面仍保留上一份通过的模型。改参数、替换脚本或重新计算后，`revision` 会增加，查看页会刷新。先看 inspect 文本、面数和漂浮警告，再取四视图判断外形。
+
 ## Git 策略
 
 需要版本管理，但提交的是配方，不是导出网格。
@@ -106,5 +232,7 @@ Sculta 没有单独的可编辑场景工程文件。场景由 `.sculta` 文本�
 ## 不要做的事
 
 - 不要修改、提交或推送 `vendor/sculta` 里的上游代码。需要更新引擎版本时，只改子模块指针和 `vendor/SCULTA_PIN.md`，并重新编译确认。
+- 不要把建模核心的 CLI、MCP 或 WASM 改成非 Rust 实现。查看器页面使用 Three.js。多轮视觉复查和智能体编排可以用 TypeScript 或 Python。本地 Rust 进程只做服务和桥接。
+- 不要加入 UV 或 LOD 库。
 - 不要把生成网格当成唯一源。脚本丢了就无法可靠改尺寸、改孔位或回放历史。
 - 不要把上游 README、语言规范和基准报告整段复制进本仓库。需要细节时直接读 `vendor/sculta` 里的文档。

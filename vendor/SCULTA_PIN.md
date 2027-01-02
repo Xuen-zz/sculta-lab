@@ -1,23 +1,27 @@
 # Pinned Sculta source
 
-This file records the upstream checkout used by this test-bed repo.
+This file records the engine checkout used by this test-bed repo.
 
 | Field | Value |
 | --- | --- |
-| Upstream | `https://github.com/wrong-nebula/sculta` |
+| Engine repository | `https://github.com/Xuen-zz/sculta-game` |
+| Branch | `game-engine-v0.4` |
+| Tag | `v0.4` |
 | Path | `vendor/sculta` (git submodule) |
-| Commit | `36d0cfe89252ebdfd3bd8918f3783af2e897d275` |
-| Upstream ref at pin time | `main` |
-| Commit subject | `feat(export): add facets to curved faces in 3MF output` |
+| Commit | `616ac182120253983b63e76752a834c49aa6b752` |
+| Upstream | `https://github.com/wrong-nebula/sculta` |
+| Upstream pin this work started from | `36d0cfe89252ebdfd3bd8918f3783af2e897d275` |
 | Engine version | `0.6.0` |
 | License | MIT |
+
+`616ac182120253983b63e76752a834c49aa6b752` is tag `v0.4` on `Xuen-zz/sculta-game`, on branch `game-engine-v0.4`. A clone of this pin gets the v0.4 procedural texture baking (`--bake-textures`, `--tex-size`, `--no-textures`) into one shared three-map atlas with a multi-threaded native bake, native `decal(...)` operators (`hazard_stripes`, `racing_stripe`, `chevron_pattern`) that project one-sided along `dir`, baked atlas sampling in CPU previews and bevel UV islands, `--game-ready` / `--align-root-base`, `inspect --json` attribute names such as `TEXCOORD_0` and `TANGENT`, and the README note that this is a secondary development of `wrong-nebula/sculta`.
 
 Rebuild:
 
 ```bash
 git submodule update --init --recursive
-git -C vendor/sculta rev-parse HEAD   # must print the commit above
+git -C vendor/sculta rev-parse HEAD   # must print 616ac182120253983b63e76752a834c49aa6b752
 cd vendor/sculta && cargo build --release --locked
 ```
 
-Upstream is read-only. Do not push to `https://github.com/wrong-nebula/sculta`. Do not substitute `https://github.com/ndbs-prj/sculta`.
+Do not push to `https://github.com/wrong-nebula/sculta`. Do not substitute `https://github.com/ndbs-prj/sculta`.

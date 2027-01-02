@@ -1,0 +1,9 @@
+# Phase 3 connectivity check. The small box is intentionally separated.
+units("mm")
+
+base = box(20, 20, 6, z0=0)
+  | mat("base", color=(0.55, 0.58, 0.62), metallic=0.1, roughness=0.5)
+
+stray = box(4, 4, 4)
+  | move(40, 0, 20)
+  | mat("stray", color=(0.75, 0.22, 0.18), metallic=0.0, roughness=0.6)

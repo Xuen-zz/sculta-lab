@@ -1,0 +1,68 @@
+# Steampunk mechanical owl on a brass compass. Millimetres, Z-up, owl faces -Y.
+# Gears are involute solids. Wings are posed plates on hinge pins, not a working linkage.
+# Eye lenses store an emissive factor; the studio preview does not cast a glow.
+units("mm")
+
+brass = (0.76, 0.58, 0.26)
+brass_dark = (0.48, 0.34, 0.14)
+copper = (0.74, 0.40, 0.20)
+copper_dark = (0.52, 0.26, 0.12)
+emerald = (0.05, 0.62, 0.32)
+ink = (0.12, 0.10, 0.08)
+
+# Compass base.
+compass = cyl(38, 8, segs=48, z0=0) | bevel(top_rim, 0.8, segs=2) | mat("brass", color=brass, metallic=0.9, roughness=0.34) | group("owl/compass") | intent("seated")
+compass_rim = pipe(39.5, 35.5, 3.2, segs=48, z0=7.2) | mat("brass_rim", color=brass_dark, metallic=0.86, roughness=0.4) | group("owl/compass") | intent("seated")
+compass_face = cyl(34, 1.2, segs=48, z0=8) | mat("face", color=(0.90, 0.84, 0.68), metallic=0.15, roughness=0.45) | group("owl/compass") | intent("seated")
+compass_glass = cyl(34.5, 1.0, segs=40, z0=9.2) | mat("glass", color=(0.75, 0.84, 0.88, 0.28), metallic=0.0, roughness=0.05, alpha=0.28, transmission=0.85) | group("owl/compass") | intent("reveal")
+needle = box(2.2, 28, 1.2) | move(0, 0, 9.4) | mat("needle", color=(0.55, 0.08, 0.08), metallic=0.3, roughness=0.35) | group("owl/compass") | intent("reveal")
+pivot = cyl(2.2, 2.4, segs=12, z0=8.6) | mat("pivot", color=brass, metallic=0.92, roughness=0.28) | group("owl/compass") | intent("seated")
+mark_n = text3d("N", height=5, depth=0.8) | move(-2.2, 26, 9.3) | mat("mark", color=ink, metallic=0.1, roughness=0.5) | group("owl/compass") | intent("reveal")
+mark_s = text3d("S", height=5, depth=0.8) | move(-2.0, -30, 9.3) | mat("mark", color=ink, metallic=0.1, roughness=0.5) | group("owl/compass") | intent("reveal")
+mark_e = text3d("E", height=5, depth=0.8) | rot(0, 0, -90) | move(28, 2.0, 9.3) | mat("mark", color=ink, metallic=0.1, roughness=0.5) | group("owl/compass") | intent("reveal")
+mark_w = text3d("W", height=5, depth=0.8) | rot(0, 0, 90) | move(-28, -2.4, 9.3) | mat("mark", color=ink, metallic=0.1, roughness=0.5) | group("owl/compass") | intent("reveal")
+
+# Feet gripping the compass.
+foot_l = box(10, 16, 4) | move(10, -2, 12) | mat("copper", color=copper, metallic=0.88, roughness=0.36) | group("owl/feet") | intent("seated")
+foot_r = box(10, 16, 4) | move(-10, -2, 12) | mat("copper", color=copper, metallic=0.88, roughness=0.36) | group("owl/feet") | intent("seated")
+toe_l = cone(2.2, 0.6, 8, segs=10) | rot(70, 0, 0) | move(10, -12, 12) | mat("copper_dark", color=copper_dark, metallic=0.86, roughness=0.4) | group("owl/feet") | intent("seated")
+toe_r = cone(2.2, 0.6, 8, segs=10) | rot(70, 0, 0) | move(-10, -12, 12) | mat("copper_dark", color=copper_dark, metallic=0.86, roughness=0.4) | group("owl/feet") | intent("seated")
+leg_l = cyl(2.4, 10, segs=10) | move(10, 2, 16) | mat("copper", color=copper, metallic=0.88, roughness=0.36) | group("owl/feet") | intent("seated")
+leg_r = cyl(2.4, 10, segs=10) | move(-10, 2, 16) | mat("copper", color=copper, metallic=0.88, roughness=0.36) | group("owl/feet") | intent("seated")
+
+# Body and head.
+_belly = ellipsoid(20, 16, 18) | move(0, 0, 36)
+_chest = ellipsoid(16, 13, 14) | move(0, -4, 48)
+body = _belly | smooth_add(_chest, 5) | mat("copper", color=copper, metallic=0.9, roughness=0.34) | group("owl/body") | intent("seated")
+head = sphere(16, segs=28, rings=18) | move(0, -2, 66) | mat("copper", color=copper, metallic=0.9, roughness=0.32) | group("owl/head") | intent("seated")
+brow_l = ellipsoid(8, 4, 3) | move(7, -12, 72) | mat("copper_dark", color=copper_dark, metallic=0.86, roughness=0.38) | group("owl/head") | intent("seated")
+brow_r = ellipsoid(8, 4, 3) | move(-7, -12, 72) | mat("copper_dark", color=copper_dark, metallic=0.86, roughness=0.38) | group("owl/head") | intent("seated")
+tuft_l = cone(3.2, 0.6, 10, segs=10) | rot(-18, 12, 0) | move(8, 2, 80) | mat("copper", color=copper, metallic=0.88, roughness=0.34) | group("owl/head") | intent("seated")
+tuft_r = cone(3.2, 0.6, 10, segs=10) | rot(-18, -12, 0) | move(-8, 2, 80) | mat("copper", color=copper, metallic=0.88, roughness=0.34) | group("owl/head") | intent("seated")
+beak = cone(3.4, 0.5, 9, segs=12) | rot(90, 0, 0) | move(0, -18, 62) | mat("brass", color=brass, metallic=0.9, roughness=0.3) | group("owl/head") | intent("seated")
+
+# Emerald lenses. Emissive is stored for GLB; the preview does not glow.
+eye_l = sphere(5.2, segs=18, rings=12) | move(6.5, -13.5, 68) | mat("emerald", color=(0.02, 0.48, 0.16), metallic=0.0, roughness=0.18, emissive=(0.02, 0.55, 0.18), emissive_strength=1.4) | group("owl/head") | intent("reveal")
+eye_r = sphere(5.2, segs=18, rings=12) | move(-6.5, -13.5, 68) | mat("emerald", color=(0.02, 0.48, 0.16), metallic=0.0, roughness=0.18, emissive=(0.02, 0.55, 0.18), emissive_strength=1.4) | group("owl/head") | intent("reveal")
+rim_l = torus(5.4, 1.1, segs=18, rings=8) | rot(90, 0, 0) | move(6.5, -14.2, 68) | mat("brass", color=brass, metallic=0.92, roughness=0.26) | group("owl/head") | intent("reveal")
+rim_r = torus(5.4, 1.1, segs=18, rings=8) | rot(90, 0, 0) | move(-6.5, -14.2, 68) | mat("brass", color=brass, metallic=0.92, roughness=0.26) | group("owl/head") | intent("reveal")
+
+# Chest gear and a smaller meshing gear. Module 1.2, 16 and 10 teeth.
+chest_gear = gear(16, module=1.2, h=3.2, bore=3) | rot(90, 0, 0) | move(0, -16, 44) | mat("brass", color=brass, metallic=0.9, roughness=0.3) | group("owl/gears") | intent("reveal")
+side_gear = gear(10, module=1.2, h=2.6, bore=2.2) | rot(90, 0, 0) | move(15.6, -15.2, 50) | mat("copper_dark", color=copper_dark, metallic=0.86, roughness=0.36) | group("owl/gears") | intent("reveal")
+hub = cyl(3.2, 4, segs=12, axis=y) | move(0, -17.5, 44) | mat("brass", color=brass, metallic=0.92, roughness=0.26) | group("owl/gears") | intent("seated")
+
+# Wings: three overlapping plates per side, pinned at the shoulder.
+wing_l1 = ellipsoid(4, 18, 14) | rot(0, 18, 8) | move(20, 2, 48) | mat("copper", color=copper, metallic=0.88, roughness=0.36) | group("owl/wings") | intent("seated")
+wing_l2 = ellipsoid(3.2, 16, 11) | rot(0, 28, 14) | move(26, 4, 42) | mat("copper_dark", color=copper_dark, metallic=0.84, roughness=0.4) | group("owl/wings") | intent("seated")
+wing_l3 = ellipsoid(2.6, 12, 8) | rot(0, 36, 18) | move(31, 6, 36) | mat("copper", color=copper, metallic=0.88, roughness=0.36) | group("owl/wings") | intent("seated")
+wing_r1 = ellipsoid(4, 18, 14) | rot(0, -18, -8) | move(-20, 2, 48) | mat("copper", color=copper, metallic=0.88, roughness=0.36) | group("owl/wings") | intent("seated")
+wing_r2 = ellipsoid(3.2, 16, 11) | rot(0, -28, -14) | move(-26, 4, 42) | mat("copper_dark", color=copper_dark, metallic=0.84, roughness=0.4) | group("owl/wings") | intent("seated")
+wing_r3 = ellipsoid(2.6, 12, 8) | rot(0, -36, -18) | move(-31, 6, 36) | mat("copper", color=copper, metallic=0.88, roughness=0.36) | group("owl/wings") | intent("seated")
+hinge_l = cyl(2.6, 8, segs=10, axis=x) | move(18, 0, 54) | mat("brass", color=brass, metallic=0.92, roughness=0.28) | group("owl/wings") | intent("seated")
+hinge_r = cyl(2.6, 8, segs=10, axis=x) | move(-18, 0, 54) | mat("brass", color=brass, metallic=0.92, roughness=0.28) | group("owl/wings") | intent("seated")
+pin_l = gear(8, module=1.0, h=2.2, bore=2) | rot(0, 90, 0) | move(22, 0, 54) | mat("brass", color=brass, metallic=0.9, roughness=0.3) | group("owl/wings") | intent("reveal")
+pin_r = gear(8, module=1.0, h=2.2, bore=2) | rot(0, 90, 0) | move(-22, 0, 54) | mat("brass", color=brass, metallic=0.9, roughness=0.3) | group("owl/wings") | intent("reveal")
+
+# Tail plates.
+tail = ellipsoid(10, 4, 12) | rot(28, 0, 0) | move(0, 14, 30) | mat("copper_dark", color=copper_dark, metallic=0.84, roughness=0.4) | group("owl/body") | intent("seated")

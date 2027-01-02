@@ -1,0 +1,9 @@
+[package]
+name = "sculta-viewer"
+version = "0.1.0"
+edition = "2021"
+description = "Local server for the Sculta Three.js viewer"
+publish = false
+
+[dependencies]
+serde_json = "1"
