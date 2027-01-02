@@ -90,7 +90,7 @@ make_universal "$CLI_BIN" "$ROOT/target/${OTHER_TARGET:-none}/release/game-scult
 make_universal "$SCULTA_BIN" "$ROOT/vendor/sculta/target/${OTHER_TARGET:-none}/release/sculta" "$UNIVERSAL_DIR/sculta"
 
 rm -rf "$OUT"
-mkdir -p "$APP/Contents/MacOS" "$LAB/bin" "$LAB/vendor/sculta/target/release" \
+mkdir -p "$APP/Contents/MacOS" "$LAB/bin" "$LAB/target/release" "$LAB/vendor/sculta/target/release" \
   "$LAB/vendor/sculta/target/wasm32-unknown-unknown/wasm-release" \
   "$LAB/vendor/sculta/lib" "$LAB/viewer"
 
@@ -114,6 +114,8 @@ file "$APP/Contents/MacOS/sculta-lab" | grep -q "Mach-O" || {
 
 cp "$UNIVERSAL_DIR/sculta-viewer" "$LAB/bin/sculta-viewer"
 cp "$UNIVERSAL_DIR/game-sculta" "$LAB/bin/game-sculta"
+# AGENTS.md runs ./target/release/game-sculta from the lab root.
+cp "$UNIVERSAL_DIR/game-sculta" "$LAB/target/release/game-sculta"
 cp "$UNIVERSAL_DIR/sculta" "$LAB/bin/sculta"
 cp "$UNIVERSAL_DIR/sculta" "$LAB/vendor/sculta/target/release/sculta"
 cp "$WASM" "$LAB/vendor/sculta/target/wasm32-unknown-unknown/wasm-release/sculta_wasm.wasm"
@@ -123,6 +125,9 @@ cp vendor/sculta/lib/edge.mjs "$LAB/sculta-edge.mjs"
 cp vendor/SCULTA_PIN.md "$LAB/vendor/SCULTA_PIN.md"
 cp -R viewer/web "$LAB/viewer/web"
 cp -R models "$LAB/models"
+# game-sculta build reads assets/game_prelude.sculta at run time.
+cp -R assets "$LAB/assets"
+cp AGENTS.md AGENT_GUIDE.md ROADMAP.md "$LAB/"
 
 {
   echo "sculta-lab-macos"
@@ -131,7 +136,7 @@ cp -R models "$LAB/models"
   echo "viewer=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
 } > "$LAB/PACKAGE_ID"
 
-chmod +x "$LAB/bin/"*
+chmod +x "$LAB/bin/"* "$LAB/target/release/game-sculta"
 
 rm -rf "$STAGE"
 mkdir -p "$STAGE"

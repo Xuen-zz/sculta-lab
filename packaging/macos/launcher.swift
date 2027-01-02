@@ -65,7 +65,7 @@ final class LabApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         env["SCULTA_WASM"] = work + "/vendor/sculta/target/wasm32-unknown-unknown/wasm-release/sculta_wasm.wasm"
         env["SCULTA_VIEWER_WEB"] = work + "/viewer/web"
         env["SCULTA_VIEWER_ADDR"] = addr
-        env["SCULTA_APP_VERSION"] = "0.3.0"
+        env["SCULTA_APP_VERSION"] = "0.4.0"
         env["SCULTA_BUILD_COMMIT"] = expectedCommit
         env["PATH"] = work + "/bin:" + (env["PATH"] ?? "/usr/bin:/bin")
         FileManager.default.changeCurrentDirectoryPath(work)
@@ -180,7 +180,7 @@ final class LabApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
             backing: .buffered,
             defer: false
         )
-        window.title = "Sculta Lab 0.3.0"
+        window.title = "Sculta Lab 0.4.0"
         window.minSize = NSSize(width: 960, height: 640)
         window.center()
         window.contentView = view
@@ -287,7 +287,7 @@ final class LabApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigat
         let version = json["version"] as? String ?? ""
         let remoteCommit = json["commit"] as? String ?? ""
         let root = json["root"] as? String ?? json["cwd"] as? String ?? ""
-        return version == "0.3.0" && remoteCommit == commit && root == work
+        return version == "0.4.0" && remoteCommit == commit && root == work
     }
 
     private func freePort(host: String, startingAt: Int) -> Int {

@@ -13,8 +13,8 @@
 ## 上游只读
 
 - 本仓库：`https://github.com/Xuen-zz/sculta-lab`
-- 引擎源码：子模块 `vendor/sculta`，来自 `https://github.com/Xuen-zz/sculta-game`，分支 `game-engine-v0.4`
-- 钉住的提交：`c667e28bb4472ed4d754d35f3079dc71df384a9b`（记录在 `vendor/SCULTA_PIN.md` 和子模块指针里）
+- 引擎源码：子模块 `vendor/sculta`，来自 `https://github.com/Xuen-zz/sculta-game`，分支 `game-engine-v0.4`，标签 `v0.4`
+- 钉住的提交：`616ac182120253983b63e76752a834c49aa6b752`（记录在 `vendor/SCULTA_PIN.md` 和子模块指针里）
 - 上游仍是 `https://github.com/wrong-nebula/sculta`。不要向 `wrong-nebula/sculta` 推送，不要改子模块里的源码。
 - 不要使用名称相近的 `https://github.com/ndbs-prj/sculta`。
 
@@ -22,7 +22,9 @@
 
 项目自己的代码用 Rust。外部智能体的建模规则、坐标和示例脚本见 [`AGENT_GUIDE.md`](AGENT_GUIDE.md)。
 
-先编译钉住的引擎，再编译本仓库的 `game-sculta`：
+macOS 安装包的工作目录是 `~/Library/Application Support/Sculta Lab/lab`，程序已经编译好：在该目录里跳过下面的编译步骤，直接运行 `./target/release/game-sculta`。
+
+从源码使用时，先编译钉住的引擎，再编译本仓库的 `game-sculta`：
 
 ```bash
 git submodule update --init --recursive
@@ -97,7 +99,7 @@ MCP：
 ```bash
 git submodule update --init --recursive
 git -C vendor/sculta rev-parse HEAD
-# 必须输出 c667e28bb4472ed4d754d35f3079dc71df384a9b
+# 必须输出 616ac182120253983b63e76752a834c49aa6b752
 
 cd vendor/sculta
 cargo build --release --locked

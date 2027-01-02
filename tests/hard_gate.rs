@@ -101,7 +101,7 @@ fn clean_build_verifies_and_tampering_fails() {
     let lab = Lab::new("clean");
     let script =
         "units(\"mm\")\npart = box(40, 20, 4, z0=0) | mat(\"body\", color=(0.4, 0.4, 0.5))\n";
-    let (code, receipt) = lab.build("clean", script, &[]);
+    let (code, receipt) = lab.build("clean", script, &["--bake-textures"]);
     assert_eq!(code, 0, "{receipt:#}");
     assert_eq!(receipt["ok"], true);
     assert_eq!(receipt["blocking_errors"], json!([]));

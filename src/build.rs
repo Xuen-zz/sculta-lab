@@ -142,6 +142,8 @@ fn parse_cli(args: &[String]) -> Result<BuildRequest, String> {
                 json = true;
                 i += 1;
             }
+            // Every build bakes; the flag is accepted so callers can say so.
+            "--bake-textures" => i += 1,
             "--category" => {
                 category = Category::parse(&need(args, i, "--category")?)?;
                 i += 2;

@@ -1,6 +1,6 @@
 # Sculta Lab for macOS
 
-This folder is an unsigned Mac app, version 0.2. It is not notarized and it is not code-signed. The packaged binaries are universal Mach-O files for Apple silicon and Intel Macs.
+This folder is an unsigned Mac app, version 0.4. It is not notarized and it is not code-signed. The packaged binaries are universal Mach-O files for Apple silicon and Intel Macs.
 
 ## Install
 
@@ -40,6 +40,14 @@ After the app has been opened once:
 
 ```bash
 "$HOME/Library/Application Support/Sculta Lab/lab/bin/game-sculta" --help
+```
+
+An agent should work from that `lab` folder and read its `AGENTS.md` first. A model is done only when `build` has no `blocking_errors` and `verify` exits 0:
+
+```bash
+cd "$HOME/Library/Application Support/Sculta Lab/lab"
+./bin/game-sculta build <script_path> --name <asset_name> --out <output_dir> --json &&
+./bin/game-sculta verify <output_dir>
 ```
 
 Quit **Sculta Lab** to close the window and stop the local server.

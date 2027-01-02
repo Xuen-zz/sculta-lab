@@ -41,7 +41,7 @@ pub fn serve() {
     let identity = server_identity();
     println!(
         "Sculta Lab {}  commit {}  cwd {}",
-        identity["version"].as_str().unwrap_or("0.3.0"),
+        identity["version"].as_str().unwrap_or("0.4.0"),
         identity["commit"].as_str().unwrap_or("unknown"),
         identity["cwd"].as_str().unwrap_or("")
     );
@@ -1423,7 +1423,7 @@ fn server_identity() -> Value {
 }
 
 fn app_version() -> String {
-    std::env::var("SCULTA_APP_VERSION").unwrap_or_else(|_| "0.3.0".to_string())
+    std::env::var("SCULTA_APP_VERSION").unwrap_or_else(|_| "0.4.0".to_string())
 }
 
 fn build_commit(root: &Path) -> String {

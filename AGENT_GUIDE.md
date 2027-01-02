@@ -7,13 +7,14 @@ This guide is for an external agent that builds game assets with the pinned Scul
 - Final deliverables must go through `game-sculta build`. Do not ship a bare `sculta eval` GLB as the final asset.
 - An asset is done only when `build` exits 0 with an empty `blocking_errors` and `game-sculta verify <output_dir>` then exits 0. The rules are in [`AGENTS.md`](AGENTS.md).
 - Do not post-process GLB files with external Python scripts to insert stripes, hazard marks, or insignia. Use the native `decal(...)` operator, including `hazard_stripes`, `racing_stripe`, and `chevron_pattern`.
+- In `decal(...)`, `dir` is the direction the projection travels, from the projector toward the surface, and it is one-sided. To mark a top face use `dir=(0, 0, -1)`; `dir=(0, 0, 1)` marks the bottom.
 - `game-sculta build` passes `--game-ready --align-root-base --bake-textures`. `--bake-textures` writes the baked base-color, metallic-roughness, and occlusion maps into the GLB. `--game-ready` enables that texture bake. `--no-textures` remains an engine escape hatch; the lab build path still requests baked textures.
 
 The original packaging request asked for a filled-in template. That template file was not in the repository, the project store, or the open pull request, so this guide keeps the requested modeling rules and fills every engine fact from Sculta 0.6.0.
 
 ## Engine frame
 
-The committed submodule is `https://github.com/Xuen-zz/sculta-game` at `c667e28bb4472ed4d754d35f3079dc71df384a9b` on branch `game-engine-v0.4`. That tip includes v0.4 procedural texture baking (`--bake-textures`, `--tex-size`, `--no-textures`), native `decal(...)` operators, CPU preview sampling of baked atlases and bevel UV islands, the README note, and inspect attribute reporting. The pin is recorded in `vendor/SCULTA_PIN.md`.
+The committed submodule is `https://github.com/Xuen-zz/sculta-game` at `616ac182120253983b63e76752a834c49aa6b752` (tag `v0.4`, branch `game-engine-v0.4`). That commit includes v0.4 procedural texture baking (`--bake-textures`, `--tex-size`, `--no-textures`) into one shared three-map atlas with a multi-threaded native bake, native `decal(...)` operators, CPU preview sampling of baked atlases and bevel UV islands, the README note, and inspect attribute reporting. The pin is recorded in `vendor/SCULTA_PIN.md`.
 
 Verified against that engine checkout:
 
@@ -37,7 +38,7 @@ Build the pinned engine and this wrapper from the repository root:
 
 ```bash
 git submodule update --init --recursive
-git -C vendor/sculta rev-parse HEAD   # c667e28bb4472ed4d754d35f3079dc71df384a9b
+git -C vendor/sculta rev-parse HEAD   # 616ac182120253983b63e76752a834c49aa6b752
 (cd vendor/sculta && cargo build --release --locked)
 cargo build --release
 ```
