@@ -85,7 +85,7 @@ fn handle_line(line: &str, root: &PathBuf) -> Option<String> {
 fn tool_schema() -> Value {
     json!({
         "name": "build_game_asset",
-        "description": "Evaluate a Sculta script, check geometry, export model.glb, render four_view.png, and return the v0.1 JSON receipt plus the four-view PNG.",
+        "description": "Evaluate a Sculta script, check geometry, export model.glb, render four_view.png, and return the JSON receipt plus the four-view PNG. The asset passes only with an empty blocking_errors and a passing `game-sculta verify`.",
         "inputSchema": {
             "type": "object",
             "required": ["name", "category", "script"],

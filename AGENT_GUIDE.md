@@ -5,6 +5,7 @@ This guide is for an external agent that builds game assets with the pinned Scul
 ## Hard rules
 
 - Final deliverables must go through `game-sculta build`. Do not ship a bare `sculta eval` GLB as the final asset.
+- An asset is done only when `build` exits 0 with an empty `blocking_errors` and `game-sculta verify <output_dir>` then exits 0. The rules are in [`AGENTS.md`](AGENTS.md).
 - Do not post-process GLB files with external Python scripts to insert stripes, hazard marks, or insignia. Use the native `decal(...)` operator, including `hazard_stripes`, `racing_stripe`, and `chevron_pattern`.
 - `game-sculta build` passes `--game-ready --align-root-base --bake-textures`. `--bake-textures` writes the baked base-color, metallic-roughness, and occlusion maps into the GLB. `--game-ready` enables that texture bake. `--no-textures` remains an engine escape hatch; the lab build path still requests baked textures.
 
@@ -81,7 +82,9 @@ The upstream `sculta-mcp` binary is unchanged and still exposes `eval`, `inspect
 
 ## JSON receipt
 
-Fields: `ok`, `run_id`, `timing_ms`, `unit`, `artifacts` (`glb`, `preview`, `script`), `metrics` (`triangles`, `vertices`, `bbox.min`, `bbox.max`, `bbox.size`, `pivot_at_bottom_center`, `watertight`, `connected_components`, `floating_parts`), `warnings`, `lint`, `errors`.
+Fields: `ok`, `run_id`, `timing_ms`, `unit`, `category`, `allow_multi_part`, `artifacts` (`glb`, `preview`, `script`), `metrics` (`triangles`, `vertices`, `bbox.min`, `bbox.max`, `bbox.size`, `pivot_at_bottom_center`, `watertight`, `connected_components`, `floating_parts`), `warnings`, `lint`, `errors`, `blocking_errors`, `export_check`, `stamp`.
+
+`blocking_errors` items are `code`, `reason`, `line`, `column`. `ok` is true only when the list is empty. `errors` repeats the same failures without the codes. `stamp` holds `algorithm`, `glb_sha256`, `script_sha256`, `preview_sha256`, and `receipt_sha256`, which `game-sculta verify` checks against the files beside `result.json`.
 
 Each `lint` item has `code`, `line`, and `suggestion`. Codes are `excessive_flat_shading`, `negative_scale_mirror`, `missing_uv_pipeline`, and `manual_loft_chamfer`. The same findings are also copied into `warnings` as `code line N: suggestion`. `line` is the line in the user's original script.
 
@@ -107,7 +110,7 @@ Unless `allow_multi_part` is true, `connected_components` other than 1, or any `
 
 ## Category thresholds
 
-These are the thresholds the wrapper actually applies. Triangle limits are hard failures. Size and pivot mismatches are warnings, except a non-watertight mesh, which also fails the build. A disconnected assembly is a hard failure unless `allow_multi_part` is true.
+These are the thresholds the wrapper actually applies. Triangle limits are hard failures. Bbox diagonal and pivot mismatches are warnings. A non-watertight mesh, zero-thickness or non-finite bounds, an export read-back size mismatch, and missing UVs or baked textures also fail the build. Every face needs a material; glass and emissive materials need no baked maps. A disconnected assembly is a hard failure unless `allow_multi_part` is true.
 
 | Category | Max triangles | Warn if bbox diagonal exceeds | Pivot check |
 | --- | ---: | ---: | --- |

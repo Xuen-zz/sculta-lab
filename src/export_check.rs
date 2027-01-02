@@ -47,8 +47,11 @@ fn read(glb: &[u8], source_size: Option<[f64; 3]>, script: &str) -> Result<Value
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let scale = match unit.as_str() {
+        "um" => 1_000_000.0,
         "mm" => 1000.0,
         "cm" => 100.0,
+        "in" => 1.0 / 0.0254,
+        "ft" => 1.0 / 0.3048,
         _ => 1.0,
     };
     let mut triangles = 0u64;
@@ -668,7 +671,7 @@ fn prim_tris(gltf: &Value, primitive: &Value) -> u64 {
         / 3
 }
 
-fn split(glb: &[u8]) -> Result<(Value, &[u8]), String> {
+pub(crate) fn split(glb: &[u8]) -> Result<(Value, &[u8]), String> {
     if glb.len() < 20 || &glb[0..4] != b"glTF" {
         return Err("not a GLB".into());
     }

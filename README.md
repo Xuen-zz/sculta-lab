@@ -22,6 +22,8 @@ cargo build --release -p game-sculta
 ./target/release/game-sculta build models/sci-fi-smg/model.sculta --name sci_fi_smg --out /tmp/sci_fi_smg --json --category weapon
 ```
 
+构建后运行 `./target/release/game-sculta verify /tmp/sci_fi_smg`。`blocking_errors` 为空且 `verify` 通过才算完成，规则见 [`AGENTS.md`](AGENTS.md)。
+
 `--json` 时标准输出只有 JSON 回执。每次构建还会写入 `logs/runs/<时间戳>_<名称>/`。MCP 工具名是 `build_game_asset`，服务命令是 `./target/release/game-sculta mcp --root .`。
 
 在 macOS 上打包未签名的 `Sculta Lab.app`：先编译钉住的引擎和 WASM，再运行 [`packaging/macos/build.sh`](packaging/macos/build.sh)。启动后，Three.js 查看器显示在应用自己的窗口里。该应用未做公证，也未做代码签名。

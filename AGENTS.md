@@ -36,7 +36,49 @@ cargo build --release --workspace
 ./target/release/game-sculta build <script_path> --name <asset_name> --out <output_dir> --json
 ```
 
-带 `--json` 时，标准输出只有 JSON 回执，调试日志在标准错误。每次构建写入 `logs/runs/<YYYYMMDD_HHMMSS>_<asset_name>/`，其中有 `script.txt`、`result.json`、`four_view.png` 和 `model.glb`。时间戳用机器时钟，本环境是 UTC。
+带 `--json` 时，标准输出只有 JSON 回执，调试日志在标准错误。每次构建写入 `logs/runs/<YYYYMMDD_HHMMSS>_<asset_name>/`，其中有 `script.txt`、`result.json`、`four_view.png` 和 `model.glb`。时间戳用机器时钟，本环境是 UTC。`--out` 目录得到同样的四个文件。
+
+## 硬门禁：build 和 verify 都必须通过
+
+游戏资产只有同时满足下面两条才算完成，缺一条就不得交付，也不得在回复里说已经完成：
+
+1. `game-sculta build` 退出码为 0，回执里 `ok` 为 `true`，`blocking_errors` 是空数组。
+2. 随后对同一输出目录运行 `game-sculta verify`，退出码为 0。
+
+```bash
+./target/release/game-sculta build <script_path> --name <asset_name> --out <output_dir> --json &&
+./target/release/game-sculta verify <output_dir>
+```
+
+`blocking_errors` 的每一项有 `code`、`reason`、`line`、`column`。任意一项都会让 `ok` 为 `false`、退出码为 1。
+
+| `code` | 触发条件 |
+| --- | --- |
+| `engine_error` | 脚本或引擎报错 |
+| `setup_failed`、`io_error` | 读不到脚本、跑不起引擎、写不出文件等 |
+| `missing_artifact` | 引擎没有写出 `model.glb` 或 `four_view.png` |
+| `geometry_unreadable` | GLB 读不出网格 |
+| `invalid_bounds` | 顶点含 NaN 或无穷大，或包围盒某一轴厚度为零 |
+| `non_watertight` | 网格不水密 |
+| `disconnected_components`、`floating_parts` | 部件不连通或悬空。只有 `--allow-multi-part` 会把它们降为警告 |
+| `triangle_budget` | 超过类别的三角面上限 |
+| `export_check_failed` | 导出回读失败，或源场景尺寸与 GLB 尺寸不一致 |
+| `missing_uv` | 某个网格没有 `TEXCOORD_0` |
+| `missing_texture` | `build` 总是带 `--bake-textures`：某些面没有材质，或参与烘焙的材质缺少内嵌的 base color、metallic-roughness、occlusion 贴图。玻璃（半透明、透射）和自发光材质引擎不烘焙，不要求贴图 |
+
+`build` 在 `result.json` 里写入 `stamp`：`model.glb`、`script.txt`、`four_view.png` 的 SHA-256，以及覆盖整份回执的 `receipt_sha256`。`verify <output_dir|result.json>` 按磁盘上的文件重算；回执或任一文件被改过、缺失、`blocking_errors` 非空或 `ok` 不是 `true`，都会失败。
+
+- 不要手改 `result.json`、`model.glb` 或戳记。有问题就改 `.sculta` 脚本，再重新 `build`。
+- 改过脚本后必须重新 `build`。`verify` 核对的是输出目录里的 `script.txt` 副本，不会去读原脚本。
+- `build` 用 `--scene` 导出。被 `add` 等运算用过的辅助部件仍会进入 GLB，而且不烘焙贴图，门禁会报 `missing_texture`。给辅助部件名加 `_` 前缀，或用 `del()` 去掉。
+- 只有资产本来就应当分件时才用 `--allow-multi-part`，并在汇报里写明。回执会记录 `allow_multi_part`。
+- 戳记是不带密钥的 SHA-256，用来发现改动和换文件，不能防止有意重算哈希的伪造。
+
+测试需要先编译好钉住的引擎，其中会做一次真实贴图烘焙，需要一两分钟：
+
+```bash
+cargo test -p game-sculta
+```
 
 MCP：
 
@@ -44,7 +86,7 @@ MCP：
 ./target/release/game-sculta mcp --root .
 ```
 
-工具名是 `build_game_asset`。输入为 snake_case 的 `name`、类别 `category`、完整 `script`，以及默认 `false` 的 `allow_multi_part`。它和命令行走同一条构建路径，并在可以时返回四视图 PNG。
+工具名是 `build_game_asset`。输入为 snake_case 的 `name`、类别 `category`、完整 `script`，以及默认 `false` 的 `allow_multi_part`。它和命令行走同一条构建路径，并在可以时返回四视图 PNG。硬门禁同样适用：输出在 `<root>/logs/mcp/<name>/`，MCP 构建后运行 `game-sculta verify <root>/logs/mcp/<name>`。
 
 钉住引擎的场景是右手系、Z 向上、前方为 `-Y`，默认单位是米。本仓库的游戏脚本使用 `units("mm")`。
 

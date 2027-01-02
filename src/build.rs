@@ -1,10 +1,12 @@
 use crate::engine;
-use crate::error::{collect_engine_errors, BuildError};
+use crate::error::collect_engine_errors;
+use crate::gate::{self, BlockingError};
 use crate::geometry::{self, GeometryReport};
 use crate::glb;
 use crate::lint;
 use crate::paths::{ensure_dir, repo_root, sanitize_asset_name, utc_stamp};
 use crate::receipt::{Artifacts, Metrics, Receipt};
+use crate::verify;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -101,8 +103,8 @@ pub fn run_cli(args: &[String]) -> i32 {
                 );
             } else {
                 eprintln!("ERR: build failed for {}", receipt.run_id);
-                for err in &receipt.errors {
-                    eprintln!("  {}", err.reason);
+                for err in &receipt.blocking_errors {
+                    eprintln!("  {}: {}", err.code, err.reason);
                 }
             }
             if receipt.ok {
@@ -186,16 +188,14 @@ pub fn execute(req: &BuildRequest) -> Receipt {
     let stamp = utc_stamp();
     let run_id = format!("{stamp}_{}", req.name);
     let run_dir = root.join("logs/runs").join(&run_id);
+    // An interrupted build must not leave an earlier passing receipt behind.
+    let _ = std::fs::remove_file(req.out_dir.join("result.json"));
     if let Err(e) = ensure_dir(&run_dir) {
-        return Receipt::failed(
-            run_id,
-            started.elapsed().as_millis() as u64,
-            vec![BuildError {
-                line: None,
-                column: None,
-                reason: e,
-            }],
-        );
+        return finish_fail(req, &run_dir, run_id, started, e, None);
+    }
+    // Run ids repeat within one second; never judge a previous run's output.
+    for name in ["model.glb", "four_view.png", "script.txt"] {
+        let _ = std::fs::remove_file(run_dir.join(name));
     }
     if let Err(e) = ensure_dir(&req.out_dir) {
         return finish_fail(req, &run_dir, run_id, started, e, None);
@@ -260,8 +260,8 @@ pub fn execute(req: &BuildRequest) -> Receipt {
         }
     }
     let eval_json = engine::parse_json_stdout(&engine_run.output.stdout);
-    let mut errors = collect_engine_errors(&stdout, &stderr, eval_json.as_ref());
-    remap_error_lines(&mut errors, prelude_lines);
+    let mut engine_errors = collect_engine_errors(&stdout, &stderr, eval_json.as_ref());
+    remap_error_lines(&mut engine_errors, prelude_lines);
     let lint_warnings = engine_run.lint_warnings.clone();
     let mut warnings = engine_warnings(eval_json.as_ref(), &stderr);
     for warning in &lint_warnings {
@@ -275,16 +275,17 @@ pub fn execute(req: &BuildRequest) -> Receipt {
             .and_then(|v| v.as_bool())
             .unwrap_or(engine_run.output.status.success());
 
-    if !engine_ok && errors.is_empty() {
-        errors.push(BuildError {
-            line: None,
-            column: None,
-            reason: if stderr.trim().is_empty() {
-                stdout.trim().to_string()
-            } else {
-                stderr.trim().to_string()
-            },
-        });
+    let mut blocking: Vec<BlockingError> = engine_errors
+        .into_iter()
+        .map(BlockingError::engine)
+        .collect();
+    if !engine_ok && blocking.is_empty() {
+        let output = if stderr.trim().is_empty() {
+            &stdout
+        } else {
+            &stderr
+        };
+        blocking.push(BlockingError::new("engine_error", output.trim()));
     }
 
     let mut metrics_triangles = 0u64;
@@ -327,13 +328,13 @@ pub fn execute(req: &BuildRequest) -> Receipt {
                 if metrics_vertices == 0 {
                     metrics_vertices = report.vertices;
                 }
+                blocking.extend(gate::check_bounds(&scene, &report));
                 geom = Some(report);
             }
-            Err(e) => errors.push(BuildError {
-                line: None,
-                column: None,
-                reason: format!("geometry read failed: {e}"),
-            }),
+            Err(e) => blocking.push(BlockingError::new(
+                "geometry_unreadable",
+                format!("geometry read failed: {e}"),
+            )),
         }
     }
 
@@ -344,43 +345,16 @@ pub fn execute(req: &BuildRequest) -> Receipt {
             meters,
             watertight,
             &mut warnings,
-            &mut errors,
+            &mut blocking,
         );
-        if report.connected_components != 1 {
-            let msg = format!(
-                "connected_components is {} (expected 1 unless allow_multi_part is true)",
-                report.connected_components
-            );
-            if req.allow_multi_part {
-                warnings.push(msg);
-            } else {
-                errors.push(BuildError {
-                    line: None,
-                    column: None,
-                    reason: msg,
-                });
-            }
-        }
-        if !report.floating_parts.is_empty() {
-            let msg = format!("floating_parts: {}", report.floating_parts.join(", "));
-            if req.allow_multi_part {
-                warnings.push(msg);
-            } else {
-                errors.push(BuildError {
-                    line: None,
-                    column: None,
-                    reason: msg,
-                });
-            }
-        }
+        gate::check_topology(report, req.allow_multi_part, &mut warnings, &mut blocking);
     }
 
     if !watertight && run_glb.is_file() {
-        errors.push(BuildError {
-            line: None,
-            column: None,
-            reason: "mesh is not watertight".into(),
-        });
+        blocking.push(BlockingError::new(
+            "non_watertight",
+            "mesh is not watertight",
+        ));
     }
 
     let export_check = if run_glb.is_file() {
@@ -393,19 +367,15 @@ pub fn execute(req: &BuildRequest) -> Receipt {
     } else {
         serde_json::Value::Null
     };
-    if let Some(note) = export_check
-        .pointer("/size_compare/note")
-        .and_then(|value| value.as_str())
-    {
-        if export_check.get("ok").and_then(|value| value.as_bool()) == Some(false) {
-            let source = export_check.pointer("/size_compare/source_size");
-            let glb = export_check.pointer("/size_compare/glb_size");
-            let delta = export_check.pointer("/size_compare/delta");
-            warnings.push(format!(
-                "{note}; source {:?}, exported GLB {:?}, delta {:?}",
-                source, glb, delta
-            ));
-        }
+    if export_check.get("ok").and_then(Value::as_bool) == Some(false) {
+        let reason = match export_check.get("error").and_then(Value::as_str) {
+            Some(error) => error.to_string(),
+            None => format!(
+                "source scene size and exported GLB size differ beyond tolerance: {}",
+                export_check["size_compare"]
+            ),
+        };
+        blocking.push(BlockingError::new("export_check_failed", reason));
     }
     if let Some(warning) = export_check
         .pointer("/pivot/warning")
@@ -414,19 +384,33 @@ pub fn execute(req: &BuildRequest) -> Receipt {
         warnings.push(warning.to_string());
     }
 
-    let ok = engine_ok && errors.is_empty() && run_glb.is_file() && run_preview.is_file();
-    if ok || run_glb.is_file() {
-        let _ = std::fs::copy(&run_glb, req.out_dir.join("model.glb"));
+    if run_glb.is_file() {
+        match std::fs::read(&run_glb) {
+            Ok(bytes) => blocking.extend(gate::check_textures(&bytes)),
+            Err(e) => blocking.push(BlockingError::new(
+                "io_error",
+                format!("cannot read {}: {e}", run_glb.display()),
+            )),
+        }
     }
-    if ok || run_preview.is_file() {
-        let _ = std::fs::copy(&run_preview, req.out_dir.join("four_view.png"));
+    if engine_ok {
+        for path in [&run_glb, &run_preview] {
+            if !path.is_file() {
+                blocking.push(BlockingError::new(
+                    "missing_artifact",
+                    format!("engine did not write {}", path.display()),
+                ));
+            }
+        }
     }
 
     let receipt = Receipt {
-        ok,
+        ok: blocking.is_empty(),
         run_id: run_id.clone(),
         timing_ms: started.elapsed().as_millis() as u64,
         unit: unit.clone(),
+        category: req.category.as_str(),
+        allow_multi_part: req.allow_multi_part,
         artifacts: Artifacts {
             glb: run_glb.is_file().then(|| "model.glb".to_string()),
             preview: run_preview.is_file().then(|| "four_view.png".to_string()),
@@ -451,17 +435,43 @@ pub fn execute(req: &BuildRequest) -> Receipt {
                 connected_components: g.connected_components,
                 floating_parts: g.floating_parts.clone(),
             })
-            .unwrap_or_else(|| Receipt::failed(run_id.clone(), 0, Vec::new()).metrics),
+            .unwrap_or_else(Metrics::empty),
         warnings,
         lint: lint_warnings,
-        errors,
+        errors: blocking.iter().map(BlockingError::to_build_error).collect(),
+        blocking_errors: blocking,
         export_check,
+        stamp: None,
     };
-    write_receipt(&run_dir, &receipt);
-    let _ = std::fs::write(
-        req.out_dir.join("result.json"),
-        serde_json::to_string_pretty(&receipt).unwrap_or_default(),
-    );
+    publish(req, &run_dir, receipt)
+}
+
+/// Copies the run outputs to `--out`, stamps the receipt, and writes `result.json`.
+fn publish(req: &BuildRequest, run_dir: &Path, mut receipt: Receipt) -> Receipt {
+    let _ = ensure_dir(&req.out_dir);
+    for name in ["model.glb", "four_view.png", "script.txt"] {
+        let source = run_dir.join(name);
+        if !source.is_file() {
+            continue;
+        }
+        if let Err(e) = std::fs::copy(&source, req.out_dir.join(name)) {
+            receipt.block(BlockingError::new(
+                "io_error",
+                format!("cannot copy {name} to {}: {e}", req.out_dir.display()),
+            ));
+        }
+    }
+    for dir in [run_dir, req.out_dir.as_path()] {
+        verify::seal(&mut receipt, run_dir);
+        let text = serde_json::to_string_pretty(&receipt).unwrap_or_default();
+        let path = dir.join("result.json");
+        if let Err(e) = std::fs::write(&path, text) {
+            receipt.block(BlockingError::new(
+                "io_error",
+                format!("cannot write {}: {e}", path.display()),
+            ));
+        }
+    }
     receipt
 }
 
@@ -479,28 +489,20 @@ fn finish_fail(
     let mut receipt = Receipt::failed(
         run_id,
         started.elapsed().as_millis() as u64,
-        vec![BuildError {
-            line: None,
-            column: None,
-            reason,
-        }],
+        vec![BlockingError::new("setup_failed", reason)],
     );
+    receipt.category = req.category.as_str();
+    receipt.allow_multi_part = req.allow_multi_part;
     if run_dir.join("script.txt").is_file() {
         receipt.artifacts.script = Some("script.txt".to_string());
     }
     if let Some(text) = script_text {
         receipt.unit = script_unit(&text, None);
     }
-    write_receipt(run_dir, &receipt);
-    let _ = ensure_dir(&req.out_dir);
-    let _ = std::fs::write(
-        req.out_dir.join("result.json"),
-        serde_json::to_string_pretty(&receipt).unwrap_or_default(),
-    );
-    receipt
+    publish(req, run_dir, receipt)
 }
 
-fn remap_error_lines(errors: &mut [BuildError], prelude_lines: u32) {
+fn remap_error_lines(errors: &mut [crate::error::BuildError], prelude_lines: u32) {
     for err in errors {
         err.line = engine::remap_user_line(err.line, prelude_lines);
     }
@@ -524,13 +526,6 @@ pub fn run_lint_cli(args: &[String]) -> i32 {
         serde_json::to_string_pretty(&warnings).unwrap_or_else(|_| "[]".into())
     );
     0
-}
-
-fn write_receipt(run_dir: &Path, receipt: &Receipt) {
-    let _ = std::fs::write(
-        run_dir.join("result.json"),
-        serde_json::to_string_pretty(receipt).unwrap_or_default(),
-    );
 }
 
 fn print_lint_summary(warnings: &[crate::lint::LintWarning]) {
@@ -636,19 +631,18 @@ fn apply_category(
     meters: f64,
     watertight: bool,
     warnings: &mut Vec<String>,
-    errors: &mut Vec<BuildError>,
+    blocking: &mut Vec<BlockingError>,
 ) {
     if report.triangles > category.max_triangles() {
-        errors.push(BuildError {
-            line: None,
-            column: None,
-            reason: format!(
+        blocking.push(BlockingError::new(
+            "triangle_budget",
+            format!(
                 "category {} allows at most {} triangles, got {}",
                 category.as_str(),
                 category.max_triangles(),
                 report.triangles
             ),
-        });
+        ));
     }
     let diag_scene =
         (report.bbox.size[0].powi(2) + report.bbox.size[1].powi(2) + report.bbox.size[2].powi(2))
