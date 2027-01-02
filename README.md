@@ -26,7 +26,7 @@ cargo build --release -p game-sculta
 
 在 macOS 上打包未签名的 `Sculta Lab.app`：先编译钉住的引擎和 WASM，再运行 [`packaging/macos/build.sh`](packaging/macos/build.sh)。启动后，Three.js 查看器显示在应用自己的窗口里。该应用未做公证，也未做代码签名。
 
-本仓库的引擎子模块来自 [Xuen-zz/sculta-game](https://github.com/Xuen-zz/sculta-game) 的 `game-engine-v0.2`，钉住提交见 [`vendor/SCULTA_PIN.md`](vendor/SCULTA_PIN.md)。上游 Sculta 在 [wrong-nebula/sculta](https://github.com/wrong-nebula/sculta)，只读。不要向 `wrong-nebula/sculta` 推送。
+本仓库的引擎子模块来自 [Xuen-zz/sculta-game](https://github.com/Xuen-zz/sculta-game) 的 `game-engine-v0.4`，钉住提交见 [`vendor/SCULTA_PIN.md`](vendor/SCULTA_PIN.md)。上游 Sculta 在 [wrong-nebula/sculta](https://github.com/wrong-nebula/sculta)，只读。不要向 `wrong-nebula/sculta` 推送。
 
 ## 运行查看器
 

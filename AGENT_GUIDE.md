@@ -12,7 +12,7 @@ The original packaging request asked for a filled-in template. That template fil
 
 ## Engine frame
 
-The committed submodule is `https://github.com/Xuen-zz/sculta-game` at `b95dde2a4e5e3784c9392564f20f1a369ab01041` on branch `game-engine-v0.2`. That tip contains engine commit `cf1f5f27bb6e70d99ae9093251c5fd548e992177`, the README note, and inspect attribute reporting. The pin is recorded in `vendor/SCULTA_PIN.md`.
+The committed submodule is `https://github.com/Xuen-zz/sculta-game` at `c667e28bb4472ed4d754d35f3079dc71df384a9b` on branch `game-engine-v0.4`. That tip includes v0.4 procedural texture baking (`--bake-textures`, `--tex-size`, `--no-textures`), native `decal(...)` operators, CPU preview sampling of baked atlases and bevel UV islands, the README note, and inspect attribute reporting. The pin is recorded in `vendor/SCULTA_PIN.md`.
 
 Verified against that engine checkout:
 
@@ -36,7 +36,7 @@ Build the pinned engine and this wrapper from the repository root:
 
 ```bash
 git submodule update --init --recursive
-git -C vendor/sculta rev-parse HEAD   # b95dde2a4e5e3784c9392564f20f1a369ab01041
+git -C vendor/sculta rev-parse HEAD   # c667e28bb4472ed4d754d35f3079dc71df384a9b
 (cd vendor/sculta && cargo build --release --locked)
 cargo build --release
 ```
