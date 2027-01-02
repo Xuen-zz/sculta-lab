@@ -99,10 +99,10 @@ SDK="$(xcrun --show-sdk-path)"
 LAUNCHER_TMP="$ROOT/dist/launcher-bins"
 rm -rf "$LAUNCHER_TMP"
 mkdir -p "$LAUNCHER_TMP"
-swiftc -O -sdk "$SDK" -target arm64-apple-macos12.0 \
+swiftc -O -sdk "$SDK" -target arm64-apple-macos13.0 \
   -framework Cocoa -framework WebKit \
   -o "$LAUNCHER_TMP/sculta-lab-arm64" packaging/macos/launcher.swift
-swiftc -O -sdk "$SDK" -target x86_64-apple-macos12.0 \
+swiftc -O -sdk "$SDK" -target x86_64-apple-macos13.0 \
   -framework Cocoa -framework WebKit \
   -o "$LAUNCHER_TMP/sculta-lab-x86_64" packaging/macos/launcher.swift
 lipo -create "$LAUNCHER_TMP/sculta-lab-arm64" "$LAUNCHER_TMP/sculta-lab-x86_64" \
