@@ -28,7 +28,13 @@ cargo build --release -p game-sculta
 
 在 macOS 上打包未签名的 `Sculta Lab.app`：先编译钉住的引擎和 WASM，再运行 [`packaging/macos/build.sh`](packaging/macos/build.sh)。启动后，Three.js 查看器显示在应用自己的窗口里。该应用未做公证，也未做代码签名。
 
-本仓库的引擎子模块来自 [Xuen-zz/sculta-game](https://github.com/Xuen-zz/sculta-game) 的 `game-engine-v0.4`（标签 `v0.4`），钉住提交见 [`vendor/SCULTA_PIN.md`](vendor/SCULTA_PIN.md)。上游 Sculta 在 [wrong-nebula/sculta](https://github.com/wrong-nebula/sculta)，只读。不要向 `wrong-nebula/sculta` 推送。
+> **macOS 26 首次打开说明（Gatekeeper）**：在 macOS 26 上，仅靠右键点击「打开」已无法绕过未签名应用的拦截。首次打开提示被阻止后，请任选以下方式放行：
+> 1. 打开 **系统设置 > 隐私与安全性**，在底部找到 `Sculta Lab` 的拦截提示并点击 **仍要打开**；
+> 2. 或在终端移除隔离属性：
+>    - 解压目录内：`xattr -dr com.apple.quarantine "Sculta Lab.app"`
+>    - 移入应用程序后：`xattr -dr com.apple.quarantine "/Applications/Sculta Lab.app"`
+
+本仓库的引擎子模块来自 [Xuen-zz/sculta-game](https://github.com/Xuen-zz/sculta-game) 的 `game-engine-v0.4`（标签 `v0.4.1`），钉住提交见 [`vendor/SCULTA_PIN.md`](vendor/SCULTA_PIN.md)。上游 Sculta 在 [wrong-nebula/sculta](https://github.com/wrong-nebula/sculta)，只读。不要向 `wrong-nebula/sculta` 推送。
 
 ## 运行查看器
 

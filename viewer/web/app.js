@@ -1,7 +1,6 @@
 import * as THREE from "three";
 import { OrbitControls } from "/vendor/three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "/vendor/three/examples/jsm/loaders/GLTFLoader.js";
-import { RoomEnvironment } from "/vendor/three/examples/jsm/environments/RoomEnvironment.js";
 import { loadSculta } from "/sculta-edge.mjs";
 
 const viewport = document.getElementById("viewport");
@@ -79,6 +78,48 @@ let assetsPrimed = false;
 const clock = new THREE.Clock();
 const highlightMaterialStore = new Map();
 
+function buildStudioEnvironment() {
+  const studio = new THREE.Scene();
+  studio.background = new THREE.Color(0x525a66);
+
+  const addPanel = (w, h, r, g, b, pos, lookAt) => {
+    const mat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+    mat.color.setRGB(r, g, b);
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+    mesh.position.set(pos[0], pos[1], pos[2]);
+    mesh.lookAt(lookAt[0], lookAt[1], lookAt[2]);
+    studio.add(mesh);
+  };
+
+  // Enclosing soft studio walls/floor/ceiling so high-metalness vertical faces never reflect black.
+  const roomMat = new THREE.MeshBasicMaterial({ color: 0x5c6472, side: THREE.BackSide });
+  studio.add(new THREE.Mesh(new THREE.BoxGeometry(26, 16, 26), roomMat));
+  addPanel(24, 24, 0.58, 0.62, 0.68, [0, -7.8, 0], [0, 0, 0]);
+  addPanel(24, 24, 0.95, 1.00, 1.08, [0, 7.8, 0], [0, 0, 0]);
+
+  // Overhead diffused studio softbox (moderate so white armor stays crisp and unclipped).
+  addPanel(9.5, 7.5, 2.2, 2.25, 2.35, [0, 7.2, 0.5], [0, 0, 0]);
+
+  // Warm-neutral front-left key softbox.
+  addPanel(7.0, 5.5, 3.6, 3.5, 3.35, [-7.5, 4.2, 7.5], [0, 0.4, 0]);
+
+  // Crisp cool-neutral right-front & right-flank vertical strip softboxes for dark gunmetal facets.
+  addPanel(6.5, 6.2, 3.4, 3.65, 4.0, [8.5, 2.2, 5.8], [0, 0.3, 0]);
+  addPanel(7.0, 5.2, 2.8, 3.0, 3.3, [9.2, 1.6, -3.5], [0, 0.3, 0]);
+
+  // Rear-left and rear-right rim strips for 360-degree silhouette separation.
+  addPanel(7.5, 5.0, 2.6, 2.75, 3.0, [-7.5, 2.8, -7.2], [0, 0.3, 0]);
+  addPanel(6.0, 4.5, 2.3, 2.45, 2.65, [3.0, 3.8, -9.2], [0, 0.3, 0]);
+
+  // Low-elevation horizon bounce cards so vertical metallic sides pick up clean gradations.
+  addPanel(14.0, 3.4, 1.45, 1.52, 1.62, [0, -0.4, 10.2], [0, 0.2, 0]);
+  addPanel(14.0, 3.4, 1.35, 1.42, 1.52, [-10.2, -0.2, 0], [0, 0.2, 0]);
+  addPanel(14.0, 3.4, 1.45, 1.52, 1.62, [10.2, -0.2, 0], [0, 0.2, 0]);
+  addPanel(14.0, 3.4, 1.30, 1.38, 1.48, [0, -0.4, -10.2], [0, 0.2, 0]);
+
+  return studio;
+}
+
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xd5dbe3);
 const camera = new THREE.PerspectiveCamera(45, 1, 0.001, 100);
@@ -87,20 +128,29 @@ const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffe
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.15;
+renderer.toneMappingExposure = 1.0;
 viewport.appendChild(renderer.domElement);
 const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+const studioScene = buildStudioEnvironment();
+scene.environment = pmrem.fromScene(studioScene, 0.035).texture;
+studioScene.traverse((obj) => {
+  if (obj.geometry) obj.geometry.dispose();
+  if (obj.material) obj.material.dispose();
+});
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.screenSpacePanning = true;
 controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
-scene.add(new THREE.HemisphereLight(0xffffff, 0x8a9098, 1.7));
-const key = new THREE.DirectionalLight(0xffffff, 2.4);
-key.position.set(0.45, 0.9, 0.55);
+scene.add(new THREE.HemisphereLight(0xf6f8fc, 0x626b78, 0.55));
+const key = new THREE.DirectionalLight(0xfffaf2, 1.35);
+key.position.set(1.6, 2.4, 1.8);
 scene.add(key);
-scene.add(new THREE.DirectionalLight(0xe8eef6, 0.85));
-scene.add(new THREE.DirectionalLight(0xffffff, 0.55));
+const fill = new THREE.DirectionalLight(0xdce8ff, 0.72);
+fill.position.set(-2.0, 1.1, 1.5);
+scene.add(fill);
+const rim = new THREE.DirectionalLight(0xeef4ff, 0.92);
+rim.position.set(2.2, 0.9, -1.6);
+scene.add(rim);
 const grid = new THREE.GridHelper(0.6, 12, 0x8b93a0, 0xb7bec8);
 grid.name = "ground";
 scene.add(grid);
@@ -913,6 +963,9 @@ function prepareLoadedScene(root) {
       }
       if (material.metalnessMap && material.roughnessMap == null) material.roughnessMap = material.metalnessMap;
       if (material.roughnessMap && material.metalnessMap == null) material.metalnessMap = material.roughnessMap;
+      if (material.isMeshStandardMaterial || material.isMeshPhysicalMaterial) {
+        material.envMapIntensity = 1.45;
+      }
       material.needsUpdate = true;
     }
     // Three.js r160 samples aoMap from uv when channel is 0. Older builds

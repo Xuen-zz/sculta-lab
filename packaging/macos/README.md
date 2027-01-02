@@ -1,30 +1,39 @@
 # Sculta Lab for macOS
 
-This folder is an unsigned Mac app, version 0.4. It is not notarized and it is not code-signed. The packaged binaries are universal Mach-O files for Apple silicon and Intel Macs.
+This folder is an unsigned Mac app, version 0.4.1. It is not notarized and it is not code-signed. The packaged binaries are universal Mach-O files for Apple silicon and Intel Macs.
 
 ## Install
 
 1. Download `sculta-lab-macos.zip` from the GitHub Releases page.
 2. Unzip the archive. You should see a folder named `Sculta Lab` containing `Sculta Lab.app` and this README.
 3. Drag `Sculta Lab.app` to Applications, or leave it in the unzipped folder.
-4. Control-click `Sculta Lab.app`, then choose **Open**.
-5. In the dialog, choose **Open** again.
+4. Double-click `Sculta Lab.app` to launch it.
 
-The app window opens the viewer. It does not open Safari or another external browser.
+> **macOS 26 Gatekeeper note（重要）**：On macOS 26 and newer, **Control-click → Open (右键打开) no longer bypasses Gatekeeper** for unsigned apps. When macOS blocks the first launch, allow it via either method below:
 
-If macOS still refuses:
+### Option A: System Settings（系统设置）
 
-1. Open **System Settings → Privacy & Security**.
-2. Find the message that `Sculta Lab` was blocked, then choose **Open Anyway**.
-3. Confirm **Open**.
+1. Dismiss the first Gatekeeper prompt.
+2. Open **System Settings → Privacy & Security**（**系统设置 > 隐私与安全性**）.
+3. Scroll to the `Sculta Lab` blocked message and click **Open Anyway**（**仍要打开**）, then confirm **Open**.
 
-If the app is still quarantined after download:
+### Option B: Terminal（终端移除隔离属性）
+
+Run the command matching where you placed `Sculta Lab.app`:
+
+- Inside the unzipped folder（解压目录内）：
 
 ```bash
 xattr -dr com.apple.quarantine "Sculta Lab.app"
 ```
 
-Then open the app again.
+- After moving to Applications（移入应用程序后）：
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/Sculta Lab.app"
+```
+
+Then double-click `Sculta Lab.app` again. The app window opens the viewer directly (it does not open Safari or another external browser).
 
 ## What the app does
 
